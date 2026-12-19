@@ -66,11 +66,9 @@ Parcel 位置时保守放行。
 ### WebUI
 
 模块自带 WebUI，前端位于 `webroot/`，后端为 `webui.sh`，二者随模块 ZIP 一起安装。
-界面采用 Material 3 Expressive 风格，跟随系统中深浅色，也可在右上角手动切换。
-配色由 Monet 的 TonalSpot 2025 方案从种子色 `#6a49c8` 生成，圆角使用
-M3 Expressive 的形状刻度（`4 / 8 / 12 / 16 / 20 / 28 / 32 / full`），
-状态面板即 extra-large 的 28dp。想换主题色时改 `tools/monet.py` 里的种子并重新生成
-令牌即可，该脚本不随模块打包。
+WebUI 以 AndroidX Material 3 1.5.0 的 Expressive 组件令牌为基准，用 HTML、CSS 和 JS 在 WebView 中实现。
+浅色和深色使用 Material Color Utilities 的 Tonal Spot 2025 色彩角色（种子 `#6a49c8`），支持跟随系统和手动切换。
+图标字体离线打包。参见[组件映射、适配范围与验证方法](docs/webui.md)。
 
 打开方式：
 
@@ -78,17 +76,21 @@ M3 Expressive 的形状刻度（`4 / 8 / 12 / 16 / 20 / 28 / 32 / full`），
 - **Magisk**：在 KSU WebUI Standalone 或 WebUI X 中直接打开 Yukari。
   模块不再提供 Action 入口。
 
+首页的运行状态来自模块目录、停用标记和配置开关，不代表每个目标进程都已加载模块。
+进入「功能」页时读取最近 150 行 Yukari 日志，可手动刷新或复制；「关于」页提供模块简介和 GitHub 项目链接。
+
 WebUI 提供：
 
-- 第三方应用列表显示应用名和图标，支持按应用名或包名搜索、
-  `全部 / 已保护 / 失效规则` 筛选，以及全选与清空（可撤销）。
+- 点击首页顶栏的放大镜，按应用名或包名搜索。点 × 或按 Esc 先清空关键词，再退出搜索。
+  可按 `全部 / 已选 / 失效规则` 筛选。全选和全不选只影响当前结果，清空则移除
+  全部规则（包括进程规则和失效规则）。三种操作均可撤销。
   包名保留在副标题和配置中；无法获取信息的应用使用包名和通用图标。
 - 勾选即写入 `config.json`，自动保存，无需手动提交。
 - 手动添加包名，或写成 `com.example.app:remote` 只匹配单个进程。
 - 总开关与 `hide_features`、`hide_resources` 两条通道的独立开关。
 - 一键强制停止目标应用，让新配置立即生效；失效规则（已卸载应用）会继续保留。
 
-后端子命令：`webui.sh info`、`targets`、`apps`、`save '<json>'`、`force-stop`。
+后端子命令：`webui.sh info`、`targets`、`apps`、`logs`、`save '<json>'`、`force-stop`。
 `save` 接收作为一个 shell 参数传入的 JSON 对象，原子替换配置文件
 （先写 `config.json.tmp` 再改名）。页面需要管理器提供原生 `ksu` 桥接；
 缺少桥接或读取失败时显示错误并禁用编辑，可点击右上角刷新重试。

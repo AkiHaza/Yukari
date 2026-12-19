@@ -1,17 +1,10 @@
 #!/usr/bin/env python3
 """Generate the WebUI colour tokens with the Monet TonalSpot 2025 scheme.
 
-CAM16 / HCT is a direct port of material-color-utilities, so a palette built
-here is the same palette Android derives from a wallpaper seed. The role tones
-are the ones `SchemeTonalSpot(spec: 2025)` resolves to; every role lands within
-3/255 of the reference implementation (checked against
-@material/material-color-utilities 0.4.0).
-
-Two deliberate deviations, both marked where they are defined:
-  * dark `tertiary-container` keeps tone 30 — the reference output repeats the
-    light tone (83.9) and would put a pale pink panel in a dark UI;
-  * `inverse-primary` follows the 2021 pairing, which the 2025 spec no longer
-    restates.
+The shipped seed uses exact role values exported by Google Material Color
+Utilities 0.4.0 (SchemeTonalSpot, phone, 2025, contrast level 0). For other
+seeds, the offline CAM16/HCT generator approximates the palette using the
+reference tones below. See docs/webui.md before shipping a different seed.
 
 Usage:
     python3 tools/monet.py                    # print the CSS token blocks
@@ -22,6 +15,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import json
 import math
 import sys
 from pathlib import Path
@@ -294,40 +288,35 @@ class Palette:
 # @material/material-color-utilities 0.4.0 SchemeTonalSpot(spec: 2025).
 LIGHT_ROLES = {
     "primary": ("primary", 40.4),
-    "on-primary": ("neutral", 98.0),
+    "on-primary": ("primary", 98.0),
     "primary-container": ("primary", 81.0),
     "on-primary-container": ("primary", 28.0),
     "secondary": ("secondary", 40.3),
+    "on-secondary": ("secondary", 98.0),
     "secondary-container": ("secondary", 90.0),
     "on-secondary-container": ("secondary", 34.8),
     "tertiary": ("tertiary", 40.3),
+    "on-tertiary": ("tertiary", 98.0),
     "tertiary-container": ("tertiary", 83.9),
     "on-tertiary-container": ("tertiary", 30.4),
     "error": ("error", 40.4),
+    "on-error": ("error", 98.0),
     "error-container": ("error", 65.1),
     "on-error-container": ("error", 22.1),
     "surface": ("neutral", 98.1),
     "surface-dim": ("neutral", 87.1, 1.7),
-    "surface-lowest": ("neutral", 100.0),
-    "surface-low": ("neutral", 96.1, 1.25),
+    "surface-container-lowest": ("neutral", 100.0),
+    "surface-container-low": ("neutral", 96.1, 1.25),
     "surface-container": ("neutral", 94.1, 1.4),
-    "surface-high": ("neutral", 92.0, 1.5),
-    "surface-highest": ("neutral", 89.9, 1.6),
+    "surface-container-high": ("neutral", 92.0, 1.5),
+    "surface-container-highest": ("neutral", 89.9, 1.6),
     "on-surface": ("neutral-variant", 21.0),
     "on-surface-variant": ("neutral-variant", 40.2),
     "outline": ("neutral-variant", 51.5),
     "outline-variant": ("neutral-variant", 72.5),
     "inverse-surface": ("neutral", 3.9),
     "inverse-on-surface": ("neutral", 64.5),
-    # Relies on the 2021 rule (primary 80/40); the 2025 spec does not restate it.
-    "inverse-primary": ("primary", 80.0),
-    "success": ("success", 38.0),
-    "tone-1": ("primary", 90.0),
-    "tone-2": ("secondary", 90.0),
-    "tone-3": ("tertiary", 90.0),
-    "tone-4": ("neutral-variant", 90.0),
-    "tone-5": ("primary", 95.0),
-    "tone-6": ("error", 90.0),
+    "inverse-primary": ("primary", 81.0),
 }
 
 DARK_ROLES = {
@@ -336,21 +325,24 @@ DARK_ROLES = {
     "primary-container": ("primary", 35.1),
     "on-primary-container": ("primary", 90.1),
     "secondary": ("secondary", 80.1),
+    "on-secondary": ("secondary", 27.2),
     "secondary-container": ("secondary", 24.9),
     "on-secondary-container": ("secondary", 77.3),
     "tertiary": ("tertiary", 89.0),
-    "tertiary-container": ("tertiary", 30.0),
-    "on-tertiary-container": ("tertiary", 90.0),
+    "on-tertiary": ("tertiary", 33.8),
+    "tertiary-container": ("tertiary", 83.9),
+    "on-tertiary-container": ("tertiary", 30.4),
     "error": ("error", 65.1),
+    "on-error": ("error", 14.0),
     "error-container": ("error", 30.0),
     "on-error-container": ("error", 73.6),
     "surface": ("neutral", 3.9),
     "surface-dim": ("neutral", 3.9),
-    "surface-lowest": ("neutral", 0.0),
-    "surface-low": ("neutral", 5.8, 1.25),
+    "surface-container-lowest": ("neutral", 0.0),
+    "surface-container-low": ("neutral", 5.8, 1.25),
     "surface-container": ("neutral", 9.1, 1.4),
-    "surface-high": ("neutral", 11.9, 1.5),
-    "surface-highest": ("neutral", 14.9, 1.6),
+    "surface-container-high": ("neutral", 11.9, 1.5),
+    "surface-container-highest": ("neutral", 14.9, 1.6),
     "on-surface": ("neutral-variant", 91.0),
     "on-surface-variant": ("neutral-variant", 69.9),
     "outline": ("neutral-variant", 49.5),
@@ -358,13 +350,6 @@ DARK_ROLES = {
     "inverse-surface": ("neutral", 98.1),
     "inverse-on-surface": ("neutral", 36.2),
     "inverse-primary": ("primary", 40.0),
-    "success": ("success", 78.0),
-    "tone-1": ("primary", 30.0),
-    "tone-2": ("secondary", 30.0),
-    "tone-3": ("tertiary", 30.0),
-    "tone-4": ("neutral-variant", 30.0),
-    "tone-5": ("primary", 20.0),
-    "tone-6": ("error", 30.0),
 }
 
 
@@ -376,6 +361,10 @@ def piecewise(hue: float, breakpoints, hues) -> float:
 
 
 def build_scheme(seed: int, dark: bool) -> dict[str, str]:
+    reference = json.loads(Path(__file__).with_name("tonal-spot-2025.json").read_text(encoding="utf-8"))
+    if seed == argb_from_hex(reference["seed"]):
+        return reference["dark" if dark else "light"]
+
     hue = hct_from_argb(seed)["hue"]
 
     palettes = {
@@ -393,8 +382,6 @@ def build_scheme(seed: int, dark: bool) -> dict[str, str]:
                       [12, 22, 32, 12, 22, 32, 22, 12]),
             60.0,
         ),
-        # Not part of Material: the win colour this WebUI shows for a healthy hook.
-        "success": Palette(152.0, 40.0),
     }
 
     table = DARK_ROLES if dark else LIGHT_ROLES
@@ -462,8 +449,10 @@ def verify_css(path: Path, seed_hex: str) -> int:
     failures = 0
     for scheme, dark in (("light", False), ("dark", True)):
         expected = build_scheme(seed, dark)
+        if len(blocks.get(scheme, [])) != (2 if dark else 1):
+            print(f"{scheme}: missing or unexpected color-scheme block", file=sys.stderr)
+            failures += 1
         for tokens in blocks.get(scheme, []):
-            failures += len(set(expected) - set(tokens))
             for name, value in expected.items():
                 actual = tokens.get(name)
                 if actual != value:

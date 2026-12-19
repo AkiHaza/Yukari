@@ -51,6 +51,13 @@ case "${1:-info}" in
     info)
         [ -f "$CONFIG" ] && [ -r "$CONFIG" ] || fail "cannot read $CONFIG"
         say "config=ready"
+        if [ -f "$MODDIR/disable" ]; then
+            say 'module=disabled'
+        elif [ "${MODDIR%/*}" = /data/adb/modules_update ]; then
+            say 'module=pending'
+        else
+            say 'module=installed'
+        fi
         say "enabled=$(bool_of enabled)"
         say "hide_features=$(bool_of hide_features)"
         say "hide_resources=$(bool_of hide_resources)"
@@ -63,6 +70,11 @@ case "${1:-info}" in
         ;;
     targets)
         list_targets
+        ;;
+    logs)
+        # Android mksh: surface logcat failures instead of reporting an empty log.
+        set -o pipefail
+        logcat -d -v time -s 'Yukari:I' '*:S' | sed '/^---------/d' | tail -n 150 || fail "cannot read Yukari logs"
         ;;
     apps)
         # Third-party packages only: system app IDs are excluded by the hook.

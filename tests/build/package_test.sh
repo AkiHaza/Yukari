@@ -17,6 +17,7 @@ cp -- "$ROOT_DIR/module/webroot/index.html" "$FIXTURE/module/webroot/index.html"
 cp -- "$ROOT_DIR/module/webroot/assets/style.css" "$FIXTURE/module/webroot/assets/style.css"
 cp -- "$ROOT_DIR/module/webroot/assets/app.js" "$FIXTURE/module/webroot/assets/app.js"
 cp -- "$ROOT_DIR/module/webroot/assets/app-placeholder.svg" "$FIXTURE/module/webroot/assets/app-placeholder.svg"
+cp -- "$ROOT_DIR/module/webroot/assets/"{material-symbols.woff2,NOTICE.txt} "$FIXTURE/module/webroot/assets/"
 # A leftover from an older source tree must never restore the module action.
 printf '#!/system/bin/sh\nexit 1\n' > "$FIXTURE/module/action.sh"
 cp -- "$FIXTURE/module/module.prop" "$WORK_DIR/original module.prop"
@@ -102,6 +103,7 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
     assert "versionCode=42" in properties
     assert "action.sh" not in archive.namelist()
     assert archive.read("webroot/assets/app-placeholder.svg").startswith(b"<svg")
+    assert archive.read("webroot/assets/material-symbols.woff2").startswith(b"wOF2")
     for name in ("customize.sh", "post-fs-data.sh", "service.sh", "webui.sh"):
         assert (archive.getinfo(name).external_attr >> 16) & 0o111
 PY
@@ -142,6 +144,7 @@ def fixture(name, *, omit=None, extra=None, replace=None):
                 archive.writestr(extra, b"unexpected")
 
 fixture("missing", omit="service.sh")
+fixture("missing-symbols", omit="webroot/assets/material-symbols.woff2")
 fixture("missing-placeholder", omit="webroot/assets/app-placeholder.svg")
 fixture("obsolete-action", extra="action.sh")
 fixture("duplicate", extra="module.prop")
@@ -170,7 +173,7 @@ name_size, extra_size = struct.unpack_from("<HH", corrupt, offset + 26)
 corrupt[offset + 30 + name_size + extra_size] ^= 1
 corrupt_path.write_bytes(corrupt)
 PY
-for name in missing missing-placeholder obsolete-action duplicate parent absolute backslash drive double-slash file-parent symlink \
+for name in missing missing-symbols missing-placeholder obsolete-action duplicate parent absolute backslash drive double-slash file-parent symlink \
   bad-properties duplicate-properties bad-version-code wrong-abi bad-crc; do
   expect_failure bash "$FIXTURE/scripts/verify_package.sh" "$WORK_DIR/$name.zip"
 done

@@ -76,7 +76,8 @@ mkdir -p -- "$STAGE/zygisk" "$STAGE/webroot/assets"
 for file in module.prop config.json post-fs-data.sh service.sh customize.sh webui.sh; do
   cp -- "$ROOT_DIR/module/$file" "$STAGE/$file"
 done
-for file in index.html assets/style.css assets/app.js assets/app-placeholder.svg; do
+for file in index.html assets/style.css assets/app.js assets/app-placeholder.svg \
+    assets/material-symbols.woff2 assets/NOTICE.txt; do
   cp -- "$ROOT_DIR/module/webroot/$file" "$STAGE/webroot/$file"
 done
 chmod 0755 "$STAGE/post-fs-data.sh" "$STAGE/service.sh" \

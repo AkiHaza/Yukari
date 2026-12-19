@@ -74,13 +74,10 @@ map enumeration are outside this channel. This option also defaults to true.
 ### WebUI
 
 The module ships a WebUI: the frontend lives in `webroot/`, the backend in
-`webui.sh`, and both are installed from the module ZIP. The interface follows
-Material 3 Expressive, tracks the system light/dark mode, and can be overridden
-from the top-right button. Colours come from the Monet TonalSpot 2025 scheme
-generated from the seed `#6a49c8`; radii follow the M3 Expressive shape scale
-(`4 / 8 / 12 / 16 / 20 / 28 / 32 / full`), with the status panel on the 28dp
-extra-large token. Re-seed `tools/monet.py` and regenerate the tokens to change
-the hue — the script is not packaged into the module.
+`webui.sh`, and both are installed from the module ZIP. The WebView implements Expressive components in HTML, CSS and JS using AndroidX
+Material 3 1.5.0 tokens. Light and dark roles come from Material Color Utilities
+(Tonal Spot 2025, seed `#6a49c8`). The theme follows the system unless overridden;
+the icon font is bundled offline. See [component mapping and tests](docs/webui.md).
 
 How to open it:
 
@@ -89,10 +86,18 @@ How to open it:
 - **Magisk**: open Yukari directly in KSU WebUI Standalone or WebUI X.
   The module has no Action entry.
 
+The home status reflects the module directory, disable marker and configuration,
+not whether hooks are active in every process. The Features tab reads up to 150
+recent Yukari log lines on entry, with refresh and copy controls. About includes
+a module overview and a GitHub link.
+
 The WebUI provides:
 
-- A third-party app list with application names and icons, search by app name or
-  package name, `all / protected / stale` filters, and select-all or clear with undo.
+- Tap the search icon in the Home app bar to find apps by name or package.
+  Tap × or press Esc to clear the query, then again to exit search.
+  Filter by `all / selected / stale` and undo bulk changes.
+  Select all and deselect all affect the current results. Clear removes every rule,
+  including process rules and stale entries.
   Package names remain in the subtitle and configuration; unavailable apps use a
   generic icon and their package name.
 - Checkbox changes are written to `config.json` immediately; no submit step.
@@ -101,7 +106,7 @@ The WebUI provides:
 - One-tap force-stop of target apps so a new config applies without a reboot.
   Stale rules (uninstalled apps) are kept rather than dropped.
 
-Backend subcommands: `webui.sh info`, `targets`, `apps`, `save '<json>'`,
+Backend subcommands: `webui.sh info`, `targets`, `apps`, `logs`, `save '<json>'`,
 `force-stop`. `save` accepts a JSON object as one shell argument and replaces the config
 atomically (write `config.json.tmp`, then rename).
 Open the page in a supported root manager: without the native `ksu` bridge it

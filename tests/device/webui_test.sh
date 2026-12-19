@@ -18,7 +18,14 @@ cat > "$fixture/bin/pm" <<'EOF'
 [ "${YUKARI_TEST_PM_FAIL:-0}" = 0 ] || exit 23
 printf 'package:com.example.app\npackage:com.other.app\n'
 EOF
-chmod 0755 "$fixture/bin/am" "$fixture/bin/pm"
+cat > "$fixture/bin/logcat" <<'EOF'
+#!/system/bin/sh
+[ "$*" = '-d -v time -s Yukari:I *:S' ] || exit 1
+[ "${YUKARI_TEST_LOG_FAIL:-0}" = 0 ] || exit 23
+for i in $(seq 1 152); do echo "I/Yukari: $i"; done
+echo '--------- beginning of main'
+EOF
+chmod 0755 "$fixture/bin/am" "$fixture/bin/pm" "$fixture/bin/logcat"
 export PATH="$fixture/bin:$PATH"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -42,7 +49,17 @@ cat > "$fixture/config.json" <<'EOF'
   ]
 }
 EOF
+backend logs > "$fixture/logs"
+[ "$(wc -l < "$fixture/logs")" -eq 150 ] || fail 'bounded logs'
+[ "$(head -n 1 "$fixture/logs")" = 'I/Yukari: 3' ] || fail 'most recent log lines'
+export YUKARI_TEST_LOG_FAIL=1
+expect_failure logs
+unset YUKARI_TEST_LOG_FAIL
+touch "$fixture/disable"
+backend info | grep -qx 'module=disabled' || fail 'disabled marker'
+rm "$fixture/disable"
 backend info > "$fixture/info"
+grep -qx 'module=installed' "$fixture/info" || fail 'installed status'
 grep -qx 'config=ready' "$fixture/info" || fail 'config status'
 grep -qx 'enabled=false' "$fixture/info" || fail 'enabled flag'
 grep -qx 'hide_features=true' "$fixture/info" || fail 'feature flag'

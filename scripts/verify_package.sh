@@ -29,7 +29,8 @@ required = {
     "module.prop", "config.json", "post-fs-data.sh", "service.sh",
     "customize.sh", "webui.sh", "zygisk/arm64-v8a.so",
     "webroot/index.html", "webroot/assets/style.css", "webroot/assets/app.js",
-    "webroot/assets/app-placeholder.svg",
+    "webroot/assets/app-placeholder.svg", "webroot/assets/material-symbols.woff2",
+    "webroot/assets/NOTICE.txt",
 }
 
 def fail(message):

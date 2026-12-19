@@ -307,3 +307,101 @@ test('saves serialize snapshots and report backend failures', async () => {
     await app.run('persist()');
     assert.equal(app.elements.get('save-state').textContent, '已保存');
 });
+
+test('bulk selection respects the current list, clear removes every rule, and each supports undo', async () => {
+    const app = createApp();
+    app.run('bindEvents()');
+    app.bridge();
+    await app.run('loadAll()');
+    const click = (id) => app.elements.get(id).listeners.click();
+    const undo = () => app.elements.get('snackbar-action').onclick();
+    const targets = () => Array.from(app.run('state.targets')).sort();
+    const original = targets();
+    app.run('state.query = "other"');
+    click('select-all');
+    assert.deepEqual(targets(), [...original, 'com.other.app'].sort());
+    assert.equal(app.elements.get('refresh').disabled, true);
+    undo();
+    assert.deepEqual(targets(), original);
+    app.run('state.query = ""; setFilter("stale")');
+    click('deselect-all');
+    assert.deepEqual(targets(), ['com.example.app']);
+    undo();
+    assert.deepEqual(targets(), original);
+    click('clear-all');
+    assert.deepEqual(targets(), []);
+    undo();
+    assert.deepEqual(targets(), original);
+    await app.run('persist()');
+    assert.equal(app.elements.get('refresh').disabled, false);
+    assert.equal(app.calls.filter(({ command }) => command.includes(' save ')).length, 1);
+});
+
+test('status accounts for disabled or pending modules independently of configured switches', async () => {
+    const app = createApp();
+    app.bridge();
+    await app.run('loadAll()');
+    const text = (id) => app.elements.get(id).textContent;
+    assert.equal(text('hero-state'), '已关闭');
+    app.run('state.flags.enabled = true; renderSummary()');
+    assert.equal(text('hero-state'), '已启用');
+    assert.equal(text('stat-channels'), '2/3');
+    app.run('state.module = "disabled"; renderSummary()');
+    assert.equal(text('hero-state'), '模块已停用');
+    assert.equal(text('stat-channels'), '0/3');
+    app.run('state.module = "pending"; renderSummary()');
+    assert.equal(text('hero-state'), '待重启');
+    assert.equal(app.elements.get('toggle-enabled').checked, true);
+});
+
+test('settings loads logs on demand as plain text and keeps log errors separate from config', async () => {
+    const app = createApp();
+    app.run('bindEvents()');
+    app.bridge();
+    await app.run('loadAll()');
+    assert.equal(app.calls.some(({ command }) => command.endsWith(' logs')), false);
+    app.bridge((command) => {
+        assert.equal(command, `sh ${dir}/webui.sh logs`);
+        return [0, 'I/Yukari: <example>\nE/Yukari: failed\n', ''];
+    });
+    app.run('switchView("settings")');
+    await new Promise(setImmediate);
+    assert.equal(app.elements.get('logs').textContent, 'I/Yukari: <example>\nE/Yukari: failed');
+    assert.equal(app.elements.get('log-state').textContent, '最近 2 行');
+    assert.equal(app.elements.get('copy-logs').disabled, false);
+    app.bridge(() => [1, 'partial', 'permission denied']);
+    await app.elements.get('refresh-logs').listeners.click();
+    assert.match(app.elements.get('logs').textContent, /permission denied/);
+    assert.equal(app.elements.get('copy-logs').disabled, true);
+    assert.equal(app.elements.get('refresh-logs').disabled, false);
+    assert.equal(app.run('state.ready'), true);
+    app.bridge(() => [0, '', '']);
+    await app.run('loadLogs()');
+    assert.equal(app.elements.get('log-state').textContent, '暂无日志');
+});
+
+test('a superseded log read cannot overwrite a newer snapshot', async () => {
+    const app = createApp();
+    app.bridge();
+    await app.run('loadAll()');
+    app.bridge(() => null);
+    const old = app.run('loadLogs()');
+    const pending = app.calls.at(-1).callbackName;
+    app.bridge(() => [0, 'new', '']);
+    await app.run('loadLogs()');
+    app.context.window[pending](0, 'old', '');
+    await old;
+    assert.equal(app.elements.get('logs').textContent, 'new');
+});
+
+test('Expressive spatial springs overshoot, effects stay bounded and both settle', () => {
+    const app = createApp();
+    for (const [stiffness, damping] of [[800, .6], [380, .8], [3800, 1], [1600, 1]]) {
+        const curve = app.run(`spring(${stiffness}, ${damping})`);
+        const samples = curve.match(/linear\((.*)\)/)[1].split(',').map(Number);
+        assert.equal(samples[0], 0);
+        assert.equal(samples.at(-1), 1);
+        assert.equal(Math.max(...samples) > 1, damping < 1);
+        if (damping === 1) assert.deepEqual(samples, [...samples].sort((a, b) => a - b));
+    }
+});
