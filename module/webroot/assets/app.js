@@ -15,7 +15,6 @@ const state = {
     view: 'apps',
     saving: false,
     version: '',
-    author: '',
     code: '',
     flags: { enabled: true, hide_features: true, hide_resources: true },
     targets: new Set(),
@@ -157,7 +156,6 @@ async function loadAll() {
         state.module = info.module;
         state.version = info.version || '';
         state.code = info.code || '';
-        state.author = info.author || state.author;
         state.flags.enabled = info.enabled !== 'false';
         state.flags.hide_features = info.hide_features !== 'false';
         state.flags.hide_resources = info.hide_resources !== 'false';
@@ -467,7 +465,6 @@ function renderSummary() {
     el('version-badge').hidden = !state.version;
 
     el('version-badge').textContent = state.version ? `v${state.version}` : '—';
-    el('about-author').textContent = `作者 ${state.author || '秋山葉桜'}`;
     el('about-version').textContent = state.version ? `版本 ${state.version} · 构建 ${state.code || '—'}` : '版本信息不可用';
 }
 

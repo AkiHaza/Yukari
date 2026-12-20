@@ -17,7 +17,7 @@ function mockManager() {
         ]),
         exec(cmd, opts, callback) {
             const replies = {
-                info: 'config=ready\nversion=2.0.0\nenabled=true\nhide_resources=false',
+                info: 'config=ready\nversion=2.0.0\nauthor=AkiHaza\nenabled=true\nhide_resources=false',
                 apps: 'com.example.a\ncom.example.b\n' + longName, targets: 'com.example.a', logs: 'I/Yukari: test',
             };
             const result = cmd.startsWith('for d in') ? '/data/adb/modules/Yukari' : replies[cmd.split(' ').at(-1)];
@@ -115,6 +115,7 @@ test('Material 3 Expressive WebView contracts', async (t) => {
         await page.click('#tab-about');
         await targets();
         await size('#view-about .sakura', 96, 96);
+        assert.equal(await page.textContent('#about-author'), '作者 秋山薰');
         assert.equal(await page.locator('#view-about .sakura use').getAttribute('href'),
             await page.locator('#status-panel .sakura use').getAttribute('href'));
     }
