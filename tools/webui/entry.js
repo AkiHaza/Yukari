@@ -76,7 +76,8 @@ function parseLines(text) {
 function packageNameOf(target) { return target.split(":", 1)[0]; }
 
 async function resolveModuleDir() {
-  const command = `for d in ${MODULE_DIRS.join(" ")}; do [ -f "$d/webui.sh" ] && { printf '%s\\n' "$d"; exit 0; }; done; exit 2`;
+  // An explicit exit can terminate the manager shell before it reports the result.
+  const command = `for d in ${MODULE_DIRS.join(" ")}; do [ -f "$d/webui.sh" ] && { printf '%s\\n' "$d"; break; }; done`;
   const dir = (await run(command, "Resolve Yukari backend")).trim();
   if (!MODULE_DIRS.includes(dir)) throw new Error("Yukari WebUI backend was not found");
   return dir;

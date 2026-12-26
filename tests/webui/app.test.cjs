@@ -213,6 +213,7 @@ test('runtime VM API reads manager data, preserves package labels, normalizes sa
         command: async (command) => {
             calls.push(command);
             if (/for d in/.test(command)) {
+                assert.doesNotMatch(command, /\bexit\b/, 'module lookup must not exit the manager shell');
                 return { errno: 0, stdout: '/data/adb/modules/Yukari\n', stderr: '' };
             }
             if (/webui\.sh info/.test(command) && failInfo) {
