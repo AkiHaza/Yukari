@@ -6,6 +6,7 @@ service.sh
 webroot/assets/NOTICE.txt
 webroot/assets/app.js
 webroot/assets/i18n.js
+webroot/assets/preview-icons.svg
 webroot/assets/runtime.css
 webroot/assets/runtime.js
 webroot/assets/style.css

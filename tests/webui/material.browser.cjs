@@ -150,7 +150,7 @@ function managerInit() {
         pm() {
             return {
                 version: () => 4,
-                listPackages: () => '[]',
+                listPackages: () => JSON.stringify(packages.map((entry) => entry.packageName)),
                 getPackagesInfo(payload) {
                     const requested = JSON.parse(payload);
                     state.packageRequests.push(requested);
@@ -189,7 +189,9 @@ async function newPage(browser, options = {}) {
     const remoteRequests = [];
     page.on('pageerror', (error) => pageErrors.push(error.message));
     page.on('console', (message) => {
-        if (message.type() === 'error') consoleErrors.push(message.text());
+        if (message.type() === 'error' && !message.text().includes('ERR_UNKNOWN_URL_SCHEME')) {
+            consoleErrors.push(message.text());
+        }
     });
     page.on('request', (request) => {
         if (/^https?:/i.test(request.url())) remoteRequests.push(request.url());
@@ -227,7 +229,8 @@ async function waitReady(page) {
     await page.waitForFunction(() => {
         const loading = document.querySelector('#loading');
         const error = document.querySelector('#load-error');
-        return window.YukariRuntime && loading?.hidden && error?.hidden;
+        const enabled = document.querySelector('#toggle-enabled');
+        return window.YukariRuntime && loading?.hidden && error?.hidden && enabled && !enabled.disabled;
     });
 }
 
@@ -321,6 +324,11 @@ test('manager mode calls the official runtime, saves configuration and retries r
     assert.equal(await state.page.getAttribute('html', 'data-dark'), 'false');
 
     await openView(state.page, 'apps');
+
+    const iconMap = await state.page.evaluate(async () => (await window.YukariRuntime.load()).icons);
+    assert.equal(iconMap['com.example.alpha'], 'ksu://icon/com.example.alpha');
+    await state.page.locator('.app-row').filter({ hasText: 'com.example.alpha' }).locator('.app-icon.is-fallback').waitFor();
+    await state.page.locator('.app-row').filter({ hasText: 'com.removed.app:worker' }).locator('.app-icon.is-fallback').waitFor();
     await state.page.locator('.app-check[data-pkg="com.example.beta"]').click();
     await state.page.waitForFunction(() => __managerState.saves.length > 0);
     const save = await state.page.evaluate(() => __managerState.saves.at(-1));
@@ -476,6 +484,43 @@ test('search, filters, bulk undo, manual rules, logs and dangerous confirmations
     assert.deepEqual(state.consoleErrors, []);
 });
 
+test('module content is centered and bulk actions open against their trigger', async (t) => {
+    const browser = await launchBrowser();
+    t.after(() => browser.close());
+    const { page, context } = await newPage(browser, { manager: false });
+    t.after(() => context.close());
+    await page.setViewportSize({ width: 902, height: 909 });
+    await page.goto(entryUrl('?preview=1'));
+    await waitReady(page);
+
+    for (const width of [902, 360]) {
+        await page.setViewportSize({ width, height: 909 });
+        await openView(page, 'module');
+        const offsets = await page.locator('.module-list mdui-list-item').evaluateAll((rows) => {
+            const center = (rect) => rect.top + rect.height / 2;
+            return rows.flatMap((row) => {
+                const middle = center(row.getBoundingClientRect());
+                return ['icon', 'body', 'end-icon'].map((part) =>
+                    row.shadowRoot.querySelector('[part="' + part + '"]').getBoundingClientRect()
+                ).filter((rect) => rect.height).map((rect) => Math.abs(center(rect) - middle));
+            });
+        });
+        assert.ok(offsets.every((delta) => delta < 1), 'misaligned module row at ' + width + 'px: ' + offsets);
+
+        await openView(page, 'apps');
+        const trigger = page.locator('#bulk-menu [slot="trigger"]');
+        await trigger.click();
+        const menu = page.locator('#bulk-menu mdui-menu');
+        await menu.waitFor({ state: 'visible' });
+        const button = await trigger.boundingBox();
+        const panel = await menu.boundingBox();
+        assert.ok(Math.abs(panel.y - button.y - button.height) < 1, 'menu should touch the trigger bottom');
+        assert.ok(Math.abs(panel.x + panel.width - button.x - button.width) < 1, 'menu should align right');
+        await trigger.click();
+        await menu.waitFor({ state: 'hidden' });
+    }
+});
+
 test('file preview needs ?preview=1 and bridge-less file mode is read-only', async (t) => {
     const browser = await launchBrowser();
     t.after(() => browser.close());
@@ -491,6 +536,10 @@ test('file preview needs ?preview=1 and bridge-less file mode is read-only', asy
     assert.equal(await preview.page.locator('#toggle-enabled').isDisabled(), false);
     await openView(preview.page, 'apps');
     assert.ok(Number(await preview.page.locator('#count-all').textContent()) > 0);
+    const chromeIcon = preview.page.locator('.app-row').filter({ hasText: 'com.android.chrome' }).locator('.app-icon img');
+    assert.equal(await chromeIcon.getAttribute('src'), 'assets/preview-icons.svg#com.android.chrome');
+    await chromeIcon.evaluate((img) => img.decode());
+    assert.equal(await preview.page.locator('.app-icon > :not(img)').count(), 0);
     const before = await preview.page.locator('#count-selected').textContent();
     await preview.page.locator('.app-check').first().click();
     await preview.page.waitForTimeout(350);

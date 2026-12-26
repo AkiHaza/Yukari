@@ -3,7 +3,6 @@
 const THEME_KEY = 'yukari.theme';
 const THEMES = ['auto', 'light', 'dark'];
 const NAME_RE = /^[A-Za-z0-9._]+(?::[A-Za-z0-9._]+)?$/;
-const DEFAULT_ICON = 'apps--rounded';
 
 const state = {
     ready: false,
@@ -279,20 +278,36 @@ function visibleRows() {
     });
 }
 
-function safeIconTag(value) {
-    const icon = typeof value === 'string' ? value.trim().toLowerCase() : '';
-    return 'mdui-icon-' + (/^[a-z0-9-]+--rounded$/.test(icon) ? icon : DEFAULT_ICON);
+function appIcon(row) {
+    const icon = document.createElement('span');
+    icon.className = 'app-icon';
+    icon.setAttribute('aria-hidden', 'true');
+
+    function showInitial() {
+        const label = row.label === row.packageName ? row.packageName.split('.').pop() : row.label;
+        icon.replaceChildren(document.createTextNode(Array.from(label)[0]?.toUpperCase() || '?'));
+        icon.classList.add('is-fallback');
+    }
+
+    const src = state.icons[row.packageName];
+    if (row.installed && src) {
+        const image = document.createElement('img');
+        image.alt = '';
+        image.loading = 'lazy';
+        image.decoding = 'async';
+        image.addEventListener('error', showInitial, { once: true });
+        image.src = src;
+        icon.append(image);
+    } else {
+        showInitial();
+    }
+    return icon;
 }
 
-function appRow(row, index) {
+function appRow(row) {
     const rowElement = document.createElement('div');
     rowElement.className = 'app-row';
     rowElement.classList.toggle('is-selected', state.targets.has(row.name));
-
-    const icon = document.createElement('span');
-    icon.className = 'app-icon';
-    icon.dataset.tone = String(index % 6);
-    icon.append(document.createElement(safeIconTag(state.icons[row.packageName])));
 
     const meta = document.createElement('span');
     meta.className = 'app-meta';
@@ -313,7 +328,7 @@ function appRow(row, index) {
     check.setAttribute('aria-label', t('targetLabel', row.label, row.name));
 
     meta.append(name, pkg);
-    rowElement.append(icon, meta, check);
+    rowElement.append(appIcon(row), meta, check);
     return rowElement;
 }
 
@@ -322,8 +337,8 @@ function renderApps() {
     const rows = state.ready ? matching.filter(matchesFilter) : [];
     const fragment = document.createDocumentFragment();
 
-    rows.forEach(function (row, index) {
-        fragment.append(appRow(row, index));
+    rows.forEach(function (row) {
+        fragment.append(appRow(row));
     });
     el('app-list').replaceChildren(fragment);
 

@@ -16,7 +16,7 @@ mkdir -p "$FIXTURE/module/webroot/assets"
 cp -- "$ROOT_DIR/module/webroot/index.html" "$FIXTURE/module/webroot/index.html"
 cp -- "$ROOT_DIR/module/webroot/assets/style.css" "$FIXTURE/module/webroot/assets/style.css"
 cp -- "$ROOT_DIR/module/webroot/assets/app.js" "$FIXTURE/module/webroot/assets/app.js"
-cp -- "$ROOT_DIR/module/webroot/assets/"{i18n.js,runtime.js,runtime.css,NOTICE.txt} "$FIXTURE/module/webroot/assets/"
+cp -- "$ROOT_DIR/module/webroot/assets/"{i18n.js,preview-icons.svg,runtime.js,runtime.css,NOTICE.txt} "$FIXTURE/module/webroot/assets/"
 # Leftovers from an older source tree must stay out of the ZIP.
 printf '#!/system/bin/sh\nexit 1\n' > "$FIXTURE/module/action.sh"
 printf '<svg xmlns="http://www.w3.org/2000/svg"/>\n' > "$FIXTURE/module/webroot/assets/landscape.svg"
@@ -136,6 +136,7 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
         "webroot/assets/style.css",
         "webroot/assets/app.js",
         "webroot/assets/i18n.js",
+        "webroot/assets/preview-icons.svg",
         "webroot/assets/runtime.js",
         "webroot/assets/runtime.css",
         "webroot/assets/NOTICE.txt",
@@ -192,6 +193,7 @@ def fixture(name, *, omit=None, extra=None, replace=None):
 
 fixture("missing", omit="service.sh")
 fixture("missing-i18n", omit="webroot/assets/i18n.js")
+fixture("missing-preview-icons", omit="webroot/assets/preview-icons.svg")
 fixture("missing-runtime-js", omit="webroot/assets/runtime.js")
 fixture("missing-runtime-css", omit="webroot/assets/runtime.css")
 fixture("missing-notice", omit="webroot/assets/NOTICE.txt")
@@ -226,7 +228,7 @@ name_size, extra_size = struct.unpack_from("<HH", corrupt, offset + 26)
 corrupt[offset + 30 + name_size + extra_size] ^= 1
 corrupt_path.write_bytes(corrupt)
 PY
-for name in missing missing-i18n missing-runtime-js missing-runtime-css obsolete-action \
+for name in missing missing-i18n missing-preview-icons missing-runtime-js missing-runtime-css obsolete-action \
   obsolete-placeholder unexpected-file unexpected-directory duplicate parent absolute backslash drive \
   double-slash file-parent symlink \
   bad-properties duplicate-properties bad-version-code wrong-abi bad-crc; do

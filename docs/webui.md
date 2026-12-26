@@ -3,8 +3,10 @@
 ## 实现
 
 前端位于 `module/webroot/`，后端为 `module/webui.sh`。界面使用 MDUI 2.x Web
-Components 和 `@mdui/icons` SVG 图标，包括应用列表的占位图标。真机通过 KernelSU
-官方 npm 包调用管理器的 exec 与 PackageManager 接口，读取模块配置和当前用户的应用数据。
+Components 和 `@mdui/icons` SVG 控件图标。真机通过 KernelSU 官方 npm 包调用管理器的
+exec 与 PackageManager 接口，读取模块配置和当前用户的应用数据。应用列表通过
+`ksu://icon/<包名>` 加载本机应用图标，进程规则与所属应用共用图标。应用已卸载、
+管理器不支持或加载失败时显示名称首字。浏览器预览使用随包提供的离线 SVG 示例图标。
 
 ## 页面与偏好
 

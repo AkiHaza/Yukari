@@ -10,7 +10,7 @@ const output = resolve(webroot, "assets");
 // Match .gitattributes even when dependency files use CRLF.
 const writeText = (path, text) => writeFile(path, text.replace(/\r\n?/g, "\n"), "utf8");
 const dynamicComponents = new Set(["mdui-checkbox"]);
-const dynamicIcons = new Set(["brightness-auto--rounded", "light-mode--rounded", "dark-mode--rounded", "apps--rounded", "public--rounded", "forum--rounded", "map--rounded", "photo-camera--rounded", "headphones--rounded", "send--rounded", "music-note--rounded", "photo-library--rounded", "movie--rounded", "dynamic-feed--rounded", "shield--rounded", "smart-display--rounded", "chat-bubble--rounded"]);
+const dynamicIcons = new Set(["brightness-auto--rounded", "light-mode--rounded", "dark-mode--rounded"]);
 const source = (await Promise.all([readFile(resolve(webroot, "index.html"), "utf8"), readFile(resolve(output, "app.js"), "utf8")])).join("\n");
 const components = new Set(dynamicComponents);
 for (const match of source.matchAll(/<\/?(mdui-[a-z0-9-]+)/g)) if (!match[1].startsWith("mdui-icon-")) components.add(match[1]);

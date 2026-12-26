@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+  <!-- Offline samples for the browser preview. The WebView uses installed package icons. -->
+  <style>
+    svg > g { display: none; }
+    svg > g:target { display: inline; }
+  </style>
+  <defs>
+    <radialGradient id="sunset" cx="20%" cy="100%" r="110%">
+      <stop stop-color="#ffdc62"/><stop offset=".28" stop-color="#ff7437"/>
+      <stop offset=".64" stop-color="#e32380"/><stop offset="1" stop-color="#6744da"/>
+    </radialGradient>
+  </defs>
+  <g id="com.android.chrome">
+    <path fill="#ea4335" d="M4.08 12.5a23 23 0 0 1 39.84 0L24 24Z"/>
+    <path fill="#fbbc04" d="M24 12.5h19.92A23 23 0 0 1 24 47L13.8 24Z"/>
+    <path fill="#34a853" d="M4.08 12.5 14 29.75 34 29.75 24 47A23 23 0 0 1 4.08 12.5"/>
+    <circle cx="24" cy="24" r="10" fill="#4285f4" stroke="white" stroke-width="2.6"/>
+  </g>
+  <g id="com.discord">
+    <rect width="48" height="48" rx="14" fill="#5865f2"/>
+    <path fill="white" d="M14 14q3-2 7-2l1 2h4l1-2q4 0 7 2 5 7 5 17-4 3-9 4l-2-3 3-1q-7 2-14 0l3 1-2 3q-5-1-9-4 0-10 5-17"/>
+    <ellipse cx="19" cy="24" rx="2.6" ry="3.2" fill="#5865f2"/>
+    <ellipse cx="29" cy="24" rx="2.6" ry="3.2" fill="#5865f2"/>
+  </g>
+  <g id="com.google.android.apps.maps">
+    <rect x=".5" y=".5" width="47" height="47" rx="14" fill="white" stroke="#ddd"/>
+    <path fill="#34a853" d="M24 42c-3 0-2-4-8-11-3-4-6-7-6-12a14 14 0 1 1 28 0c0 6-4 10-8 15-3 4-3 8-6 8"/>
+    <path fill="#4285f4" d="M12 26A14 14 0 0 1 21 5.3L31 7Z"/>
+    <path fill="#ea4335" d="M14 9a14 14 0 0 1 17-2l-8 10Z"/>
+    <path fill="#fbbc04" d="m12 26 16-20 5 2-17 23Z"/>
+    <circle cx="24" cy="19" r="5.2" fill="white"/>
+  </g>
+  <g id="com.google.android.apps.photos">
+    <rect x=".5" y=".5" width="47" height="47" rx="14" fill="white" stroke="#ddd"/>
+    <path fill="#fbbc04" d="M6 24a9 9 0 0 1 18 0Z"/>
+    <path fill="#ea4335" d="M24 6a9 9 0 0 1 0 18Z"/>
+    <path fill="#4285f4" d="M42 24a9 9 0 0 1-18 0Z"/>
+    <path fill="#34a853" d="M24 42a9 9 0 0 1 0-18Z"/>
+  </g>
+  <g id="com.instagram.android">
+    <rect width="48" height="48" rx="14" fill="url(#sunset)"/>
+    <g fill="none" stroke="white" stroke-width="3">
+      <rect x="9" y="9" width="30" height="30" rx="9"/>
+      <circle cx="24" cy="24" r="7.4"/>
+    </g>
+    <circle cx="32.5" cy="15.5" r="2" fill="white"/>
+  </g>
+  <g id="com.netflix.mediaclient">
+    <rect width="48" height="48" rx="14" fill="#131313"/>
+    <path fill="#b20710" d="M15 9h6v29l-6 1Zm12 0h6v30l-6-1Z"/>
+    <path fill="#ed0712" d="M15 9h6l12 30-6-1Z"/>
+  </g>
+  <g id="com.reddit.frontpage">
+    <circle cx="24" cy="24" r="23" fill="#ff4500"/>
+    <path d="m24 20 3-9 8 2" fill="none" stroke="white" stroke-width="2"/>
+    <g fill="white">
+      <circle cx="35" cy="13" r="3"/><circle cx="11" cy="24" r="4"/><circle cx="37" cy="24" r="4"/>
+      <ellipse cx="24" cy="27" rx="14" ry="10"/>
+    </g>
+    <circle cx="18" cy="26" r="2" fill="#ff4500"/><circle cx="30" cy="26" r="2" fill="#ff4500"/>
+    <path d="M19 31q5 4 10 0" fill="none" stroke="#ff4500" stroke-width="1.6"/>
+  </g>
+  <g id="org.thoughtcrime.securesms">
+    <rect width="48" height="48" rx="14" fill="#326bfa"/>
+    <path fill="white" d="M13 30a13 13 0 1 1 5 5l-7 2Z"/>
+    <path fill="none" stroke="white" stroke-width="1.5" stroke-dasharray="4 2" d="M9 30a16 16 0 1 1 9 9L7 41Z"/>
+  </g>
+  <g id="com.spotify.music">
+    <circle cx="24" cy="24" r="23" fill="#1ed760"/>
+    <g stroke="#111" stroke-linecap="round" fill="none">
+      <path d="M10 17q15-5 28 3" stroke-width="4.2"/>
+      <path d="M12 24q12-4 23 2.5" stroke-width="3.5"/>
+      <path d="M14 31q10-3 19 2" stroke-width="3"/>
+    </g>
+  </g>
+  <g id="org.telegram.messenger">
+    <circle cx="24" cy="24" r="23" fill="#29a9ea"/>
+    <path fill="white" d="M10 23 36 12q3-1 2 3l-4 20q-.5 3-4 1l-9-7q-1-1 1-3l10-9-15 10-7-2q-3-1 0-2"/>
+  </g>
+  <g id="com.zhiliaoapp.musically">
+    <rect width="48" height="48" rx="14"/>
+    <path id="note" fill="#25f4ee" d="M23 9h6q1 7 8 8v6q-5 0-8-3v10a10 10 0 1 1-11-10v6a4 4 0 1 0 5 4Z"/>
+    <path fill="#fe2c55" transform="translate(2 2)" d="M23 9h6q1 7 8 8v6q-5 0-8-3v10a10 10 0 1 1-11-10v6a4 4 0 1 0 5 4Z"/>
+    <path fill="white" d="M25 11h4q2 6 8 8v4q-5 0-8-3v10a10 10 0 0 1-16 8 10 10 0 0 1 5-16v4a5 5 0 1 0 7 4Z"/>
+  </g>
+  <g id="com.whatsapp">
+    <rect width="48" height="48" rx="14" fill="#23cb60"/>
+    <path fill="none" stroke="white" stroke-width="3" d="M11 32a15 15 0 1 1 6 5l-8 2Z"/>
+    <path fill="white" d="M18 15q-5 4 0 11 6 8 13 6 3-1 2-4l-5-2-2 2q-5-2-6-6l2-2-2-5Z"/>
+  </g>
+  <g id="com.google.android.youtube">
+    <rect x=".5" y=".5" width="47" height="47" rx="14" fill="white" stroke="#ddd"/>
+    <rect x="6" y="12" width="36" height="24" rx="7" fill="#f03"/>
+    <path fill="white" d="M21 18v12l10-6Z"/>
+  </g>
+  <g id="com.google.android.apps.youtube.music">
+    <circle cx="24" cy="24" r="23" fill="#f03"/>
+    <circle cx="24" cy="24" r="14" fill="none" stroke="white" stroke-width="2"/>
+    <path fill="white" d="M20 16v16l13-8Z"/>
+  </g>
+</svg>

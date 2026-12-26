@@ -9,20 +9,20 @@ const DEFAULT_SEED = "#7250A4";
 const EXEC_TIMEOUT_MS = 20000;
 
 const previewApps = [
-  ["com.android.chrome", "Chrome", "public--rounded"],
-  ["com.discord", "Discord", "forum--rounded"],
-  ["com.google.android.apps.maps", "Google Maps", "map--rounded"],
-  ["com.google.android.apps.photos", "Google Photos", "photo-library--rounded"],
-  ["com.instagram.android", "Instagram", "photo-camera--rounded"],
-  ["com.netflix.mediaclient", "Netflix", "movie--rounded"],
-  ["com.reddit.frontpage", "Reddit", "dynamic-feed--rounded"],
-  ["org.thoughtcrime.securesms", "Signal", "shield--rounded"],
-  ["com.spotify.music", "Spotify", "headphones--rounded"],
-  ["org.telegram.messenger", "Telegram", "send--rounded"],
-  ["com.zhiliaoapp.musically", "TikTok", "music-note--rounded"],
-  ["com.whatsapp", "WhatsApp", "chat-bubble--rounded"],
-  ["com.google.android.youtube", "YouTube", "smart-display--rounded"],
-  ["com.google.android.apps.youtube.music", "YouTube Music", "music-note--rounded"]
+  ["com.android.chrome", "Chrome"],
+  ["com.discord", "Discord"],
+  ["com.google.android.apps.maps", "Google Maps"],
+  ["com.google.android.apps.photos", "Google Photos"],
+  ["com.instagram.android", "Instagram"],
+  ["com.netflix.mediaclient", "Netflix"],
+  ["com.reddit.frontpage", "Reddit"],
+  ["org.thoughtcrime.securesms", "Signal"],
+  ["com.spotify.music", "Spotify"],
+  ["org.telegram.messenger", "Telegram"],
+  ["com.zhiliaoapp.musically", "TikTok"],
+  ["com.whatsapp", "WhatsApp"],
+  ["com.google.android.youtube", "YouTube"],
+  ["com.google.android.apps.youtube.music", "YouTube Music"]
 ].sort((a, b) => a[1].localeCompare(b[1]));
 
 const previewState = { config: { enabled: true, hide_features: true, hide_resources: true, targets: ["com.android.chrome", "com.discord", "com.spotify.music", "com.example.removed"] } };
@@ -122,20 +122,6 @@ function labelsFromPm(packages, userId) {
   return labels;
 }
 
-function iconForPackage(pkg) {
-  const value = pkg.toLowerCase();
-  if (value.includes("maps")) return "map--rounded";
-  if (value.includes("discord") || value.includes("reddit")) return "forum--rounded";
-  if (value.includes("instagram") || value.includes("camera")) return "photo-camera--rounded";
-  if (value.includes("spotify") || value.includes("music")) return "headphones--rounded";
-  if (value.includes("telegram")) return "send--rounded";
-  if (value.includes("youtube")) return "smart-display--rounded";
-  if (value.includes("photo")) return "photo-library--rounded";
-  if (value.includes("signal")) return "shield--rounded";
-  if (value.includes("whatsapp")) return "chat-bubble--rounded";
-  return "apps--rounded";
-}
-
 async function readAndroidSeed() {
   const command = "u=$(am get-current-user 2>/dev/null); case \"$u\" in ''|*[!0-9]*) u=0;; esac; c=$(/system/bin/cmd overlay lookup --user \"$u\" android android:color/system_accent1_600 2>/dev/null); printf '%s\\n' \"$c\"";
   try {
@@ -150,10 +136,9 @@ async function readAndroidSeed() {
 
 function previewPayload() {
   const apps = previewApps.map(([pkg]) => pkg);
-  const labels = Object.fromEntries(previewApps.map(([pkg, label]) => [pkg, label]));
+  const labels = Object.fromEntries(previewApps);
   labels["com.example.removed"] = "Legacy Camera";
-  const icons = Object.fromEntries(previewApps.map(([pkg, , icon]) => [pkg, icon]));
-  icons["com.example.removed"] = "photo-camera--rounded";
+  const icons = Object.fromEntries(apps.map((pkg) => [pkg, `assets/preview-icons.svg#${pkg}`]));
   return { info: { config: "ready", module: "installed", enabled: String(previewState.config.enabled), hide_features: String(previewState.config.hide_features), hide_resources: String(previewState.config.hide_resources), targets: String(previewState.config.targets.length), user: "0", version: "2.0.0", code: "2", author: "AkiHaza", path: "/data/adb/modules/Yukari/config.json" }, targets: [...previewState.config.targets], apps, labels, icons, seed: DEFAULT_SEED };
 }
 
@@ -173,7 +158,9 @@ async function load() {
   if (targets.some((target) => !TARGET_RE.test(target)) || apps.some((pkg) => !TARGET_RE.test(pkg))) throw new Error("Yukari backend returned an invalid package name");
   const packages = [...new Set([...apps, ...targets.map(packageNameOf)])];
   const labels = labelsFromPm(packages, Number(info.user || 0));
-  const icons = Object.fromEntries(packages.map((pkg) => [pkg, iconForPackage(pkg)]));
+  const icons = pm?.support || typeof globalThis.ksu?.listPackages === "function"
+    ? Object.fromEntries(apps.map((pkg) => [pkg, `ksu://icon/${encodeURIComponent(pkg)}`]))
+    : {};
   return { info, targets, apps, labels, icons, seed };
 }
 

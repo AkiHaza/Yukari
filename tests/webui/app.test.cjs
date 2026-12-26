@@ -165,6 +165,22 @@ test('all entry assets exist locally and retired hero artwork is not referenced'
     assert.doesNotMatch(read(asset('style.css')), /landscape\.svg|status-banner/);
 });
 
+test('target app logos come from KernelSU or the local preview sprite, never MDUI glyphs', () => {
+    const appSource = read(asset('app.js'));
+    const runtimeSource = read(runtimeEntryPath);
+    const sprite = read(asset('preview-icons.svg'));
+
+    const appIconSource = appSource.match(/function appIcon\(row\) \{[\s\S]*?\n\}/)?.[0];
+    assert.ok(appIconSource);
+    assert.match(appIconSource, /image\.src = src/);
+    assert.doesNotMatch(appIconSource, /mdui-icon-[a-z]/i);
+    assert.match(runtimeSource, /ksu:\/\/icon\//);
+    assert.match(runtimeSource, /preview-icons\.svg#/);
+    for (const packageName of ['com.android.chrome', 'com.discord', 'com.spotify.music']) {
+        assert.ok(sprite.includes(`id="${packageName}"`));
+    }
+});
+
 test('icons use bundled SVG web components without icon-font ligatures', () => {
     const html = read(join(webroot, 'index.html'));
 
@@ -249,6 +265,10 @@ test('runtime VM API reads manager data, preserves package labels, normalizes sa
     assert.deepEqual(Array.from(loaded.apps), ['com.example.a', 'com.example.b']);
     assert.equal(loaded.labels['com.example.a'], 'Alpha');
     assert.equal(loaded.labels['com.example.b'], 'com.example.b');
+    assert.deepEqual({ ...loaded.icons }, {
+        'com.example.a': 'ksu://icon/com.example.a',
+        'com.example.b': 'ksu://icon/com.example.b',
+    });
     assert.equal(loaded.seed, '#123456');
 
     await runtime.api.save({
