@@ -60,6 +60,21 @@ if [[ -d $ZIP_PATH || $ZIP_PATH == */ ]]; then
   exit 1
 fi
 
+mapfile -t files < "$ROOT_DIR/scripts/package-files.txt"
+if ((${#files[@]} == 0)); then
+  echo 'error: package-files.txt is empty' >&2
+  exit 1
+fi
+for file in "${files[@]}"; do
+  # Pad both ends to check the first and last path segments too.
+  case "/$file/" in
+    *//*|*/./*|*/../*|*\\*|*:*|*[[:cntrl:]]*)
+      printf 'error: invalid path in package-files.txt: %q\n' "$file" >&2
+      exit 1
+      ;;
+  esac
+done
+
 OUT_DIR="$(dirname -- "$ZIP_PATH")"
 mkdir -p -- "$OUT_DIR"
 OUT_DIR="$(cd -- "$OUT_DIR" && pwd)"
@@ -72,16 +87,12 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 STAGE="$WORK_DIR/stage"
 TEMP_ZIP="$WORK_DIR/Yukari.zip"
-mkdir -p -- "$STAGE/zygisk" "$STAGE/webroot/assets"
-for file in module.prop config.json post-fs-data.sh service.sh customize.sh webui.sh; do
-  cp -- "$ROOT_DIR/module/$file" "$STAGE/$file"
+mkdir -p -- "$STAGE/zygisk"
+for file in "${files[@]}"; do
+  source="$ROOT_DIR/module/$file"
+  mkdir -p -- "$STAGE/$(dirname -- "$file")"
+  cp -- "$source" "$STAGE/$file"
 done
-for file in index.html assets/style.css assets/app.js assets/app-placeholder.svg \
-    assets/material-symbols.woff2 assets/NOTICE.txt; do
-  cp -- "$ROOT_DIR/module/webroot/$file" "$STAGE/webroot/$file"
-done
-chmod 0755 "$STAGE/post-fs-data.sh" "$STAGE/service.sh" \
-  "$STAGE/customize.sh" "$STAGE/webui.sh"
 cp -- "$NATIVE_LIBRARY" "$STAGE/zygisk/arm64-v8a.so"
 
 python3 - "$STAGE/module.prop" <<'PY'
@@ -117,6 +128,7 @@ PY
 
 python3 - "$STAGE" "$TEMP_ZIP" <<'PY'
 import pathlib
+import stat
 import sys
 import zipfile
 
@@ -124,7 +136,12 @@ stage = pathlib.Path(sys.argv[1])
 with zipfile.ZipFile(sys.argv[2], "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
     for path in sorted(stage.rglob("*")):
         if path.is_file():
-            archive.write(path, path.relative_to(stage).as_posix())
+            name = path.relative_to(stage).as_posix()
+            entry = zipfile.ZipInfo.from_file(path, name)
+            mode = 0o755 if path.suffix == ".sh" else 0o644
+            entry.external_attr = (stat.S_IFREG | mode) << 16
+            with path.open("rb") as source:
+                archive.writestr(entry, source.read(), compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
 PY
 
 bash "$ROOT_DIR/scripts/verify_package.sh" "$TEMP_ZIP"

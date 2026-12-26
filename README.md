@@ -73,44 +73,24 @@ map enumeration are outside this channel. This option also defaults to true.
 
 ### WebUI
 
-The module ships a WebUI: the frontend lives in `webroot/`, the backend in
-`webui.sh`, and both are installed from the module ZIP. The WebView implements Expressive components in HTML, CSS and JS using AndroidX
-Material 3 1.5.0 tokens. Light and dark roles come from Material Color Utilities
-(Tonal Spot 2025, seed `#6a49c8`). The theme follows the system unless overridden;
-the icon font is bundled offline. See [component mapping and tests](docs/webui.md).
+Yukari includes an offline WebUI. Open it from the module card in
+**KernelSU / APatch**. On **Magisk**, open Yukari in KSU WebUI Standalone or
+WebUI X.
 
-How to open it:
+- **Module** shows the main switch, module status, version and selected target count.
+- **Apps** lets you search and filter the target list and add a package or a
+  process such as `com.example.app:remote`.
+- **Settings** contains the feature and resource switches, activity logs,
+  force-stop, reset and the About dialog.
 
-- **KernelSU / APatch**: the WebUI entry on the module card (native `webroot`
-  support).
-- **Magisk**: open Yukari directly in KSU WebUI Standalone or WebUI X.
-  The module has no Action entry.
+Use the bottom navigation to switch views. Changes to the configuration save
+automatically, with a retry option if a save fails. The top bar switches between
+English and Simplified Chinese and cycles through system, light and dark themes.
+The initial language follows the WebView: Chinese uses Simplified Chinese and
+other languages use English. The WebUI remembers a manual language choice when
+local storage is available.
 
-The home status reflects the module directory, disable marker and configuration,
-not whether hooks are active in every process. The Features tab reads up to 150
-recent Yukari log lines on entry, with refresh and copy controls. About includes
-a module overview and a GitHub link.
-
-The WebUI provides:
-
-- Tap the search icon in the Home app bar to find apps by name or package.
-  Tap × or press Esc to clear the query, then again to exit search.
-  Filter by `all / selected / stale` and undo bulk changes.
-  Select all and deselect all affect the current results. Clear removes every rule,
-  including process rules and stale entries.
-  Package names remain in the subtitle and configuration; unavailable apps use a
-  generic icon and their package name.
-- Checkbox changes are written to `config.json` immediately; no submit step.
-- Manual targets, including process rules such as `com.example.app:remote`.
-- The master switch plus independent `hide_features` and `hide_resources` toggles.
-- One-tap force-stop of target apps so a new config applies without a reboot.
-  Stale rules (uninstalled apps) are kept rather than dropped.
-
-Backend subcommands: `webui.sh info`, `targets`, `apps`, `logs`, `save '<json>'`,
-`force-stop`. `save` accepts a JSON object as one shell argument and replaces the config
-atomically (write `config.json.tmp`, then rename).
-Open the page in a supported root manager: without the native `ksu` bridge it
-shows a connection error and disables editing. Use refresh to retry a failed read.
+See the [WebUI guide](docs/webui.md) for manager integration, saving and local preview.
 
 ### Build
 
@@ -120,21 +100,12 @@ bash scripts/build.sh android  # SDK preparation, Gradle release, verified ZIP
 # Or run both: bash scripts/build.sh all
 ```
 
-Android builds require JDK 17 and an Android SDK with command-line tools. Set
-`JAVA_HOME` and `ANDROID_HOME` (or `ANDROID_SDK_ROOT`). The official checked
-Gradle Wrapper supplies Gradle 8.11.1; SDK/NDK/CMake versions are shared in
-`gradle.properties`. Output: `out/Yukari.zip`. See [build details](docs/build.md).
+Android builds require JDK 17 and the Android SDK command-line tools. Set
+`JAVA_HOME` and `ANDROID_HOME` (or `ANDROID_SDK_ROOT`). The module ZIP is
+`out/Yukari.zip`. See the [build guide](docs/build.md) for prerequisites, packaging and CI.
 
-CI runs host validation separately from Android packaging. Every run logs the
-checked-out commit and retains phase logs under `out/diagnostics/`. Push the new
-commit to run the new workflow; rerunning an old Actions run keeps its old commit.
-
-Native regression tests run on Linux/WSL with a C++20 compiler, CMake, make,
-binutils and JDK JNI headers; see [test prerequisites](tests/native/README.md):
-
-```bash
-bash tests/native/run.sh
-```
+Test guides cover [native](tests/native/README.md), [build infrastructure](tests/build/README.md)
+and [WebUI](tests/webui/README.md) tests.
 
 Channels install independently before specialization. After specialization,
 Yukari reports `services`, `cache`, `feature_query`, `feature_enum` and `resources`

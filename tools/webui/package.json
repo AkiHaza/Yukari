@@ -1,0 +1,22 @@
+{
+  "name": "yukari-webui-build",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "preview": "esbuild --servedir=../../module/webroot --serve=127.0.0.1:4273",
+    "test": "node --test ../../tests/webui/app.test.cjs ../../tests/webui/material.browser.cjs",
+    "test:browser": "node --test ../../tests/webui/material.browser.cjs",
+    "test:install-browser": "playwright install --no-shell chromium"
+  },
+  "dependencies": {
+    "@mdui/icons": "1.0.4",
+    "kernelsu": "3.3.0",
+    "mdui": "2.1.5"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "playwright": "1.66.1"
+  }
+}

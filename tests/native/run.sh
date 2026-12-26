@@ -2,6 +2,9 @@
 set -euo pipefail
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
+for script in "$root"/tests/native/*.sh; do
+    bash -n "$script"
+done
 build_dir=$(mktemp -d)
 trap 'rm -rf -- "$build_dir"' EXIT
 read -r -a extra_cxxflags <<< "${CXXFLAGS:-}"
@@ -61,6 +64,3 @@ fi
 "$build_dir/resource_test"
 
 JAVA_HOME="$jni_home" bash "$root/tests/native/production_build.sh"
-bash -n "$root/module/post-fs-data.sh" \
-    "$root/module/service.sh" "$root/module/customize.sh" "$root/module/webui.sh" \
-    "$root/scripts/diagnose_device.sh" "$root/scripts/package.sh"

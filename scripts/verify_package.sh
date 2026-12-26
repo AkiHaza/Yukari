@@ -17,7 +17,7 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-python3 - "$PACKAGE" "$WORK_DIR/arm64-v8a.so" <<'PY'
+python3 - "$PACKAGE" "$WORK_DIR/arm64-v8a.so" "$ROOT_DIR/scripts/package-files.txt" <<'PY'
 import pathlib
 import re
 import stat
@@ -25,18 +25,14 @@ import sys
 import zipfile
 import zlib
 
-required = {
-    "module.prop", "config.json", "post-fs-data.sh", "service.sh",
-    "customize.sh", "webui.sh", "zygisk/arm64-v8a.so",
-    "webroot/index.html", "webroot/assets/style.css", "webroot/assets/app.js",
-    "webroot/assets/app-placeholder.svg", "webroot/assets/material-symbols.woff2",
-    "webroot/assets/NOTICE.txt",
-}
+native_path = "zygisk/arm64-v8a.so"
 
 def fail(message):
     raise ValueError(message)
 
 try:
+    required = set(pathlib.Path(sys.argv[3]).read_text(encoding="utf-8").splitlines())
+    required.add(native_path)
     with zipfile.ZipFile(sys.argv[1]) as archive:
         entries = {}
         paths = {}
@@ -72,6 +68,9 @@ try:
         missing = sorted(required - entries.keys())
         if missing:
             fail("missing required ZIP files: " + ", ".join(missing))
+        unexpected = sorted(entries.keys() - required)
+        if unexpected:
+            fail("unexpected ZIP entries: " + ", ".join(unexpected))
         for name in sorted(required):
             if entries[name].is_dir() or entries[name].file_size == 0:
                 fail(f"required ZIP file is empty or a directory: {name}")
@@ -96,7 +95,7 @@ try:
             fail("invalid module.prop id")
         if not re.fullmatch(r"[0-9]+", properties["versionCode"]) or int(properties["versionCode"]) < 1:
             fail("module.prop versionCode must be a positive integer")
-        pathlib.Path(sys.argv[2]).write_bytes(archive.read("zygisk/arm64-v8a.so"))
+        pathlib.Path(sys.argv[2]).write_bytes(archive.read(native_path))
 except (OSError, ValueError, RuntimeError, zipfile.BadZipFile, NotImplementedError, zlib.error) as error:
     print(f"error: invalid package: {error}", file=sys.stderr)
     sys.exit(1)

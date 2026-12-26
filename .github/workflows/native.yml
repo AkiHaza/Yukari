@@ -15,11 +15,30 @@ concurrency:
 
 jobs:
   host-tests:
-    name: Native and build infrastructure tests
+    name: Native, build infrastructure and WebUI tests
     runs-on: ubuntu-latest
     steps:
       - name: Checkout requested commit
         uses: actions/checkout@v4
+
+      - name: Set up Node.js 24 LTS
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      - name: Install locked WebUI dependencies
+        run: npm ci --prefix tools/webui
+
+      - name: Rebuild WebUI and verify checked-in assets
+        run: |
+          assets=(
+            module/webroot/assets/runtime.js
+            module/webroot/assets/runtime.css
+            module/webroot/assets/NOTICE.txt
+          )
+          npm run --prefix tools/webui build
+          git ls-files --error-unmatch -- "${assets[@]}"
+          git diff --exit-code -- "${assets[@]}"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -27,8 +46,14 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Run host validation
+      - name: Run host validation including WebUI Node tests
         run: bash scripts/build.sh test
+
+      - name: Install Chromium and its system dependencies
+        run: npm run --prefix tools/webui test:install-browser -- --with-deps
+
+      - name: Run WebUI browser tests
+        run: npm run --prefix tools/webui test:browser
 
   android-build:
     name: Android release and module package

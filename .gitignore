@@ -12,3 +12,4 @@ local.properties
 !tests/build/**
 __pycache__/
 .workbuddy/
+node_modules/

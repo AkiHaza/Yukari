@@ -47,6 +47,107 @@ current_user() {
     say "$user"
 }
 
+valid_target() {
+    printf '%s\n' "$1" | grep -Eq '^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+(:[A-Za-z0-9._]+)?$'
+}
+
+validate_save_payload() {
+    awk '
+        function skip_ws(    c) {
+            while (pos <= len) {
+                c = substr(json, pos, 1)
+                if (c != " " && c != "\t" && c != "\r" && c != "\n") break
+                pos++
+            }
+        }
+        function reject() { exit 1 }
+        function expect(ch) {
+            skip_ws()
+            if (substr(json, pos, 1) != ch) reject()
+            pos++
+        }
+        function parse_key(    start, value, c) {
+            skip_ws()
+            if (substr(json, pos, 1) != "\"") reject()
+            pos++
+            start = pos
+            while (pos <= len) {
+                c = substr(json, pos, 1)
+                if (c == "\"") {
+                    value = substr(json, start, pos - start)
+                    pos++
+                    return value
+                }
+                if (c == "\\" || c == "\r" || c == "\n") reject()
+                pos++
+            }
+            reject()
+        }
+        function parse_bool() {
+            skip_ws()
+            if (substr(json, pos, 4) == "true") { pos += 4; return }
+            if (substr(json, pos, 5) == "false") { pos += 5; return }
+            reject()
+        }
+        function parse_target(    start, value, c) {
+            skip_ws()
+            if (substr(json, pos, 1) != "\"") reject()
+            pos++
+            start = pos
+            while (pos <= len) {
+                c = substr(json, pos, 1)
+                if (c == "\"") {
+                    value = substr(json, start, pos - start)
+                    pos++
+                    if (value !~ target_re || target_seen[value]++) reject()
+                    return
+                }
+                if (c == "\\" || c == "\r" || c == "\n") reject()
+                pos++
+            }
+            reject()
+        }
+        function parse_targets() {
+            expect("[")
+            skip_ws()
+            if (substr(json, pos, 1) == "]") { pos++; return }
+            while (1) {
+                parse_target()
+                skip_ws()
+                if (substr(json, pos, 1) == "]") { pos++; return }
+                if (substr(json, pos, 1) != ",") reject()
+                pos++
+            }
+        }
+        {
+            json = json $0 "\n"
+        }
+        END {
+            len = length(json)
+            pos = 1
+            target_re = "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+(:[A-Za-z0-9._]+)?$"
+            expect("{")
+            skip_ws()
+            if (substr(json, pos, 1) == "}") reject()
+            while (1) {
+                key = parse_key()
+                if (key != "enabled" && key != "hide_features" && key != "hide_resources" && key != "targets") reject()
+                if (seen[key]++) reject()
+                expect(":")
+                if (key == "targets") parse_targets()
+                else parse_bool()
+                skip_ws()
+                if (substr(json, pos, 1) == "}") { pos++; break }
+                if (substr(json, pos, 1) != ",") reject()
+                pos++
+            }
+            if (!seen["enabled"] || !seen["hide_features"] || !seen["hide_resources"] || !seen["targets"]) reject()
+            skip_ws()
+            if (pos <= len) reject()
+        }
+    '
+}
+
 case "${1:-info}" in
     info)
         [ -f "$CONFIG" ] && [ -r "$CONFIG" ] || fail "cannot read $CONFIG"
@@ -93,19 +194,33 @@ case "${1:-info}" in
             *"'"*) fail "payload must not contain single quotes" ;;
         esac
         printf '%s' "$payload" | grep -q '"targets"' || fail "payload requires a targets array"
-        printf '%s\n' "$payload" > "$CONFIG.tmp" || fail "cannot write $CONFIG.tmp"
-        chmod 0644 "$CONFIG.tmp" || fail "cannot chmod $CONFIG.tmp"
-        chown 0:0 "$CONFIG.tmp" 2>/dev/null
-        chcon u:object_r:system_file:s0 "$CONFIG.tmp" 2>/dev/null
-        mv -f "$CONFIG.tmp" "$CONFIG" || fail "cannot replace $CONFIG"
+        printf '%s' "$payload" | validate_save_payload || fail "payload does not match the config schema"
+        tmp="$MODDIR/.config.json.$$"
+        rm -f "$tmp"
+        printf '%s\n' "$payload" > "$tmp" || { rm -f "$tmp"; fail "cannot write temporary config"; }
+        chmod 0644 "$tmp" || { rm -f "$tmp"; fail "cannot chmod temporary config"; }
+        chown 0:0 "$tmp" 2>/dev/null || { rm -f "$tmp"; fail "cannot chown temporary config"; }
+        chcon u:object_r:system_file:s0 "$tmp" 2>/dev/null || { rm -f "$tmp"; fail "cannot label temporary config"; }
+        mv -f "$tmp" "$CONFIG" || { rm -f "$tmp"; fail "cannot replace $CONFIG"; }
         say "saved"
         ;;
     force-stop)
-        # Package names never contain whitespace, so field splitting is safe.
+        user=$(current_user)
         stopped=0
-        for target in $(list_targets); do
-            case "$target" in ''|*[!A-Za-z0-9._:]*) continue ;; esac
-            if am force-stop "$target" >/dev/null 2>&1; then
+        seen=' '
+        if [ "$#" -gt 1 ]; then
+            shift
+            [ "${1:-}" = -- ] && shift
+            targets="$*"
+        else
+            targets=$(list_targets)
+        fi
+        for target in $targets; do
+            valid_target "$target" || fail "invalid force-stop target"
+            package=${target%%:*}
+            case "$seen" in *" $package "*) continue ;; esac
+            seen="$seen$package "
+            if am force-stop --user "$user" "$package" >/dev/null 2>&1; then
                 stopped=$((stopped + 1))
             fi
         done

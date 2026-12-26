@@ -1,407 +1,416 @@
+'use strict';
+
 const assert = require('node:assert/strict');
-const { readFileSync } = require('node:fs');
-const { join } = require('node:path');
+const { existsSync, readFileSync } = require('node:fs');
+const { join, resolve } = require('node:path');
 const { test } = require('node:test');
 const vm = require('node:vm');
 
-const source = readFileSync(process.env.YUKARI_WEBUI_SOURCE ||
-    join(__dirname, '../../module/webroot/assets/app.js'), 'utf8').replace(/\nboot\(\);\s*$/, '');
-const dir = '/data/adb/modules/Yukari';
-const info = 'config=ready\nenabled=false\nhide_features=true\nhide_resources=false\nversion=2.0.0\ncode=2\n';
+const root = resolve(__dirname, '../..');
+const webroot = join(root, 'module/webroot');
+const assets = join(webroot, 'assets');
+const toolsWebui = join(root, 'tools/webui');
+const runtimeEntryPath = join(toolsWebui, 'entry.js');
+const read = (path) => readFileSync(path, 'utf8');
+const asset = (name) => join(assets, name);
+const sdkSourcePath = join(toolsWebui, 'node_modules/kernelsu/index.js');
 
-function createApp() {
-    const elements = new Map();
-    const checks = [];
-    function element(tag = '') {
-        return {
-            tagName: tag.toUpperCase(), children: [], attributes: {},
-            listeners: {}, dataset: {}, textContent: '', hidden: false, disabled: false,
-            classList: { add() {}, remove() {}, toggle() {} },
-            setAttribute(name, value) { this.attributes[name] = value; },
-            append(...nodes) { this.children.push(...nodes); },
-            replaceChildren(...nodes) { this.children = nodes; },
-            animate() {},
-            querySelector() { return element(); },
-            addEventListener(name, handler) { this.listeners[name] = handler; },
-        };
-    }
-    const timers = new Map();
-    let timerId = 0;
+function i18nContext(storedLanguage = null, browserLanguage = 'en-US') {
+    const writes = [];
+    const rootElement = { lang: '' };
     const context = vm.createContext({
-        window: { location: { hash: '' }, addEventListener() {}, scrollTo() {} },
+        navigator: { language: browserLanguage, languages: [browserLanguage] },
         document: {
-            documentElement: element(),
-            getElementById(id) {
-                if (!elements.has(id)) elements.set(id, element());
-                return elements.get(id);
-            },
-            createElement(tag) {
-                const node = element(tag);
-                if (tag === 'input') checks.push(node);
-                return node;
-            },
-            createDocumentFragment: element,
-            querySelectorAll(selector) { return selector === '.app-check' ? checks : []; },
+            documentElement: rootElement,
+            querySelectorAll() { return []; },
         },
-        localStorage: { getItem() { return null; }, setItem() {} },
-        setTimeout(fn, ms) { timers.set(++timerId, { fn, ms }); return timerId; },
-        clearTimeout(id) { timers.delete(id); },
-        requestAnimationFrame(fn) { fn(); },
-    });
-    vm.runInContext(source, context);
-    const run = (code) => vm.runInContext(code, context);
-    const calls = [];
-    function bridge(reply = (command) => {
-        if (command.startsWith('for d in')) return [0, dir, ''];
-        if (command.endsWith(' info')) return [0, info, ''];
-        if (command.endsWith(' targets')) return [0, 'com.example.app\ncom.removed.app:worker\n', ''];
-        if (command.endsWith(' apps')) return [0, 'com.example.app\ncom.other.app\n', ''];
-        return [0, '', ''];
-    }) {
-        context.window.ksu = {
-            // Android JavascriptInterface exposes exec(String, String, String).
-            exec(command, options, callbackName) {
-                assert.equal(typeof options, 'string');
-                assert.deepEqual(JSON.parse(options), {});
-                assert.equal(typeof callbackName, 'string');
-                assert.equal(typeof context.window[callbackName], 'function');
-                calls.push({ command, callbackName });
-                const result = reply(command);
-                if (result) queueMicrotask(() => context.window[callbackName](...result));
+        localStorage: {
+            getItem(key) {
+                assert.equal(key, 'yukari.language');
+                return storedLanguage;
             },
-        };
-    }
-    return { context, run, bridge, calls, timers, elements };
+            setItem(key, value) {
+                writes.push([key, value]);
+            },
+        },
+    });
+    vm.runInContext(read(asset('i18n.js')), context);
+    return {
+        rootElement,
+        writes,
+        run(code) { return vm.runInContext(code, context); },
+    };
 }
 
-test('native string callback bridge reads actual flags, targets and apps', async () => {
-    const app = createApp();
-    app.bridge();
-    await app.run('loadAll()');
-    assert.equal(app.run('state.ready'), true);
-    assert.equal(app.run('state.flags.enabled'), false);
-    assert.equal(app.run('state.flags.hide_resources'), false);
-    assert.deepEqual(Array.from(app.run('state.targets')), ['com.example.app', 'com.removed.app:worker']);
-    assert.deepEqual(Array.from(app.run('state.apps')), ['com.example.app', 'com.other.app']);
-    assert.equal(app.elements.get('config-path').textContent, `${dir}/config.json`);
-    assert.equal(app.elements.get('toggle-enabled').disabled, false);
-    assert.equal(Object.keys(app.context.window).some((key) => key.startsWith('yukari_exec_')), false);
-    assert.equal([...app.timers.values()].some((timer) => timer.ms === 20000), false);
-});
+function loadOfficialKernelSuSdk(manager) {
+    const source = read(join(toolsWebui, 'node_modules/kernelsu/index.js'))
+        .replace(/\bexport\s+(?=(?:async\s+)?function|const|let|var|class)/g, '')
+        .replace(/\nexport\s*\{[\s\S]*?\};?\s*$/m, '');
 
-test('legacy package bridge loads localized app names using a JSON string', async () => {
-    const app = createApp();
-    app.bridge();
-    let requested;
-    app.context.window.ksu.getPackagesInfo = (json) => {
-        assert.equal(typeof json, 'string');
-        requested = JSON.parse(json);
-        return JSON.stringify([
-            { packageName: 'com.example.app', appLabel: '示例应用', uid: 10123 },
-            { packageName: 'com.other.app', appLabel: '另一个应用', uid: 10124 },
-            { packageName: 'com.removed.app', error: 'Package not found' },
-        ]);
-    };
-    await app.run('loadAll()');
-    assert.equal(app.run('state.ready'), true);
-    assert.deepEqual(requested, ['com.example.app', 'com.other.app', 'com.removed.app']);
-    const row = app.run('rowModel().find((row) => row.name === "com.example.app")');
-    assert.equal(row.label, '示例应用');
-    assert.equal(row.packageName, 'com.example.app');
-    const item = app.run('rowElement(rowModel().find((row) => row.name === "com.example.app"))');
-    const [check, icon, body] = item.children[0].children;
-    assert.equal(check.dataset.pkg, 'com.example.app');
-    assert.equal(icon.tagName, 'IMG');
-    assert.equal(icon.src, 'ksu://icon/com.example.app');
-    assert.equal(icon.loading, 'lazy');
-    assert.equal(body.children[0].textContent, '示例应用');
-    assert.equal(body.children[1].textContent, 'com.example.app');
-    icon.listeners.error();
-    assert.equal(icon.src, 'assets/app-placeholder.svg');
-});
+    const window = {};
+    const context = vm.createContext({
+        window,
+        ksu: manager,
+        Date,
+        JSON,
+        Promise,
+        console,
+        setTimeout,
+        clearTimeout,
+    });
+    vm.runInContext(source + '\nthis.__sdk = { exec, pm };', context);
+    return { sdk: context.__sdk, window };
+}
 
-test('namespaced package bridge selects the current Android user', async () => {
-    const app = createApp();
-    app.bridge();
-    const api = {
-        getPackagesInfo() {
-            assert.equal(this, api);
-            return JSON.stringify([
-                { packageName: 'com.example.app', appLabel: '工作资料名称', userId: 10 },
-                { packageName: 'com.example.app', appLabel: '当前用户名称', userId: 0 },
-                { packageName: 'com.other.app', appLabel: '另一个用户', uid: 1010001 },
-                { packageName: 'unrequested.package', appLabel: 'Unexpected', userId: 0 },
-            ]);
+function loadRuntimeApi({ preview = false, command, packages } = {}) {
+    const source = read(runtimeEntryPath)
+        .replace(/^import\s+\{\s*exec,\s*getPackagesInfo,\s*pm\s*\}\s+from\s+["']kernelsu["'];\s*$/m, '')
+        .replace(/^import\s+\{\s*setColorScheme\s*\}\s+from\s+["']mdui\/functions\/setColorScheme\.js["'];\s*$/m, '')
+        .replace(/^import\s+\{\s*setTheme\s*\}\s+from\s+["']mdui\/functions\/setTheme\.js["'];\s*$/m, '')
+        .replace(/^export\s+function\s+createYukariRuntime\b/m, 'function createYukariRuntime');
+
+    const document = { documentElement: { dataset: {} } };
+    const bridge = {
+        support: true,
+        getPackagesInfo(requested) {
+            return packages ? packages(requested) : [];
         },
     };
-    app.context.window.ksu.pm = () => api;
-    app.context.window.ksu.getPackagesInfo = () => { assert.fail('Legacy bridge should not be needed'); };
-    await app.run('loadAll()');
-    assert.equal(app.run('state.appInfo.get("com.example.app").label'), '当前用户名称');
-    assert.equal(app.run('state.appInfo.has("com.other.app")'), false);
-    assert.equal(app.run('state.appInfo.has("unrequested.package")'), false);
-});
-
-test('package bridge failures fall back without breaking config loading', async () => {
-    const app = createApp();
-    app.bridge();
-    app.context.window.ksu.pm = () => ({ getPackagesInfo() { return 'invalid JSON'; } });
-    app.context.window.ksu.getPackagesInfo = () => JSON.stringify([
-        { packageName: 'com.example.app', appLabel: '兼容接口名称' },
-    ]);
-    await app.run('loadAll()');
-    assert.equal(app.run('state.appInfo.get("com.example.app").label'), '兼容接口名称');
-    app.context.window.ksu.pm = () => { throw new Error('Unsupported'); };
-    app.context.window.ksu.getPackagesInfo = () => 'invalid JSON';
-    await app.run('loadAll()');
-    assert.equal(app.run('state.ready'), true);
-    assert.equal(app.run('state.appInfo.size'), 0);
-    assert.equal(app.run('rowModel().find((row) => row.name === "com.example.app").label'), 'com.example.app');
-});
-
-test('process rules use the parent app name and icon and remain package based', async () => {
-    const app = createApp();
-    app.bridge();
-    await app.run('loadAll()');
-    app.run('state.appInfo.set("com.example.app", { label: "示例应用" }); state.targets.add("com.example.app:worker")');
-    const row = app.run('rowModel().find((row) => row.name === "com.example.app:worker")');
-    assert.equal(row.label, '示例应用');
-    assert.equal(row.installed, true);
-    assert.equal(row.packageName, 'com.example.app');
-    const item = app.run('rowElement(rowModel().find((row) => row.name === "com.example.app:worker"))');
-    assert.equal(item.children[0].children[1].src, 'ksu://icon/com.example.app');
-    const config = JSON.parse(app.run('buildConfig()'));
-    assert.ok(config.targets.includes('com.example.app:worker'));
-    assert.equal(config.targets.includes('示例应用'), false);
-});
-
-test('search matches both localized names and package identifiers', async () => {
-    const app = createApp();
-    app.bridge();
-    await app.run('loadAll()');
-    app.run('state.appInfo.set("com.example.app", { label: "示例应用" }); state.query = "示例"');
-    assert.deepEqual(Array.from(app.run('visibleRows()'), (row) => row.name), ['com.example.app']);
-    app.run('state.query = "EXAMPLE"');
-    assert.deepEqual(Array.from(app.run('visibleRows()'), (row) => row.name), ['com.example.app']);
-});
-
-test('uninstalled targets use a generic icon and keep their process rule', async () => {
-    const app = createApp();
-    app.bridge();
-    await app.run('loadAll()');
-    const row = app.run('rowModel().find((row) => row.name === "com.removed.app:worker")');
-    assert.equal(row.installed, false);
-    assert.equal(row.label, 'com.removed.app');
-    const item = app.run('rowElement(rowModel().find((row) => row.name === "com.removed.app:worker"))');
-    const [check, icon, body, badge] = item.children[0].children;
-    assert.equal(check.dataset.pkg, 'com.removed.app:worker');
-    assert.equal(icon.src, 'assets/app-placeholder.svg');
-    assert.equal(body.children[1].textContent, 'com.removed.app:worker');
-    assert.equal(badge.textContent, '未安装');
-});
-
-test('apps with the same display name remain distinct targets', async () => {
-    const app = createApp();
-    app.bridge();
-    await app.run('loadAll()');
-    app.run('state.appInfo.set("com.example.app", { label: "相同名称" }); state.appInfo.set("com.other.app", { label: "相同名称" })');
-    const rows = Array.from(app.run('rowModel()')).filter((row) => row.label === '相同名称');
-    assert.equal(rows.length, 2);
-    assert.notEqual(rows[0].name, rows[1].name);
-    assert.equal(app.run('state.targets.has("com.example.app")'), true);
-    assert.equal(app.run('state.targets.has("com.other.app")'), false);
-});
-
-test('nonzero exit rejects even when the command produced stdout', async () => {
-    const app = createApp();
-    app.bridge(() => [1, 'partial output', 'permission denied']);
-    await assert.rejects(app.run('sh("command")'), /permission denied/);
-});
-
-test('bridge exceptions and timeouts remove their global callbacks', async () => {
-    const app = createApp();
-    app.context.window.ksu = { exec() { throw new Error('bridge failure'); } };
-    await assert.rejects(app.run('sh("command")'), /bridge failure/);
-    assert.equal(Object.keys(app.context.window).some((key) => key.startsWith('yukari_exec_')), false);
-    app.bridge(() => null);
-    const rejected = assert.rejects(app.run('sh("command")'), /命令超时/);
-    [...app.timers.values()].find((timer) => timer.ms === 20000).fn();
-    await rejected;
-    assert.equal(app.context.window[app.calls[0].callbackName], undefined);
-    assert.equal(app.timers.size, 0);
-});
-
-test('concurrent commands have independent named callbacks', async () => {
-    const app = createApp();
-    app.bridge(() => null);
-    const first = app.run('sh("first")');
-    const second = app.run('sh("second")');
-    const [a, b] = app.calls.map((call) => call.callbackName);
-    assert.notEqual(a, b);
-    app.context.window[b](0, 'second result', '');
-    app.context.window[a](0, 'first result', '');
-    assert.deepEqual(await Promise.all([first, second]), ['first result', 'second result']);
-});
-
-test('missing bridge shows failure without fake targets and refresh can recover', async () => {
-    const app = createApp();
-    app.run('bindEvents()');
-    assert.equal(await app.run('loadAll()'), false);
-    assert.equal(app.run('state.targets.size'), 0);
-    assert.equal(app.elements.get('toggle-enabled').disabled, true);
-    assert.equal(app.elements.get('add-manual').disabled, true);
-    assert.equal(app.elements.get('refresh').disabled, false);
-    assert.match(app.elements.get('snackbar-text').textContent, /root 桥接/);
-    app.bridge();
-    await app.elements.get('refresh').listeners.click();
-    assert.equal(app.run('state.ready'), true);
-    assert.equal(app.elements.get('add-manual').disabled, false);
-});
-
-test('failed reads do not publish partial data or report refresh success', async () => {
-    const app = createApp();
-    app.run('bindEvents()');
-    app.bridge((command) => {
-        if (command.startsWith('for d in')) return [0, dir, ''];
-        if (command.endsWith(' info')) return [0, info, ''];
-        if (command.endsWith(' targets')) return [0, 'com.example.app', ''];
-        return [1, 'partial output', 'cannot list installed apps'];
+    const context = vm.createContext({
+        location: preview
+            ? { protocol: 'file:', hostname: '', search: '?preview=1' }
+            : { protocol: 'file:', hostname: '', search: '' },
+        document,
+        URLSearchParams,
+        Promise,
+        structuredClone,
+        setTimeout,
+        clearTimeout,
+        console,
+        matchMedia() { return { matches: false }; },
+        exec: command,
+        getPackagesInfo: bridge.getPackagesInfo,
+        pm: bridge,
+        setColorScheme() {},
+        setTheme() {},
     });
-    await app.elements.get('refresh').listeners.click();
-    assert.equal(app.run('state.ready'), false);
-    assert.equal(app.run('state.targets.size'), 0);
-    assert.match(app.elements.get('snackbar-text').textContent, /读取配置失败.*cannot list/);
-    assert.equal(app.elements.get('refresh').disabled, false);
-});
+    if (!preview) context.ksu = { exec() {} };
 
-test('missing config is a failure and cannot be saved as defaults', async () => {
-    const app = createApp();
-    app.bridge((command) => [0, command.startsWith('for d in') ? dir : 'config=missing', '']);
-    assert.equal(await app.run('loadAll()'), false);
-    await app.run('persist()');
-    assert.equal(app.calls.some((call) => call.command.includes(' save ')), false);
-    assert.match(app.elements.get('snackbar-text').textContent, /配置文件不存在或不可读/);
-});
+    vm.runInContext(source, context);
+    return {
+        api: context.YukariRuntime,
+        document,
+        context,
+    };
+}
 
-test('saves serialize snapshots and report backend failures', async () => {
-    const app = createApp();
-    app.bridge();
-    await app.run('loadAll()');
-    const saves = [];
-    app.bridge((command) => { saves.push(command); return null; });
-    const first = app.run('state.targets.add("com.first.app"); persist()');
-    const second = app.run('state.targets.add("com.second.app"); persist()');
-    await new Promise(setImmediate);
-    assert.equal(saves.length, 1);
-    assert.equal(saves[0].includes('com.second.app'), false);
-    app.context.window[app.calls.at(-1).callbackName](0, 'saved', '');
-    await first;
-    await new Promise(setImmediate);
-    assert.equal(saves.length, 2);
-    assert.equal(saves[1].includes('com.second.app'), true);
-    app.context.window[app.calls.at(-1).callbackName](1, 'partial output', 'cannot replace config');
-    await second;
-    assert.equal(app.elements.get('save-state').textContent, '保存失败');
-    assert.match(app.elements.get('snackbar-text').textContent, /cannot replace config/);
-    app.bridge(() => [0, 'saved', '']);
-    await app.run('persist()');
-    assert.equal(app.elements.get('save-state').textContent, '已保存');
-});
+test('entry is a local-only MDUI single page with the required controls', () => {
+    const html = read(join(webroot, 'index.html'));
 
-test('bulk selection respects the current list, clear removes every rule, and each supports undo', async () => {
-    const app = createApp();
-    app.run('bindEvents()');
-    app.bridge();
-    await app.run('loadAll()');
-    const click = (id) => app.elements.get(id).listeners.click();
-    const undo = () => app.elements.get('snackbar-action').onclick();
-    const targets = () => Array.from(app.run('state.targets')).sort();
-    const original = targets();
-    app.run('state.query = "other"');
-    click('select-all');
-    assert.deepEqual(targets(), [...original, 'com.other.app'].sort());
-    assert.equal(app.elements.get('refresh').disabled, true);
-    undo();
-    assert.deepEqual(targets(), original);
-    app.run('state.query = ""; setFilter("stale")');
-    click('deselect-all');
-    assert.deepEqual(targets(), ['com.example.app']);
-    undo();
-    assert.deepEqual(targets(), original);
-    click('clear-all');
-    assert.deepEqual(targets(), []);
-    undo();
-    assert.deepEqual(targets(), original);
-    await app.run('persist()');
-    assert.equal(app.elements.get('refresh').disabled, false);
-    assert.equal(app.calls.filter(({ command }) => command.includes(' save ')).length, 1);
-});
-
-test('status accounts for disabled or pending modules independently of configured switches', async () => {
-    const app = createApp();
-    app.bridge();
-    await app.run('loadAll()');
-    const text = (id) => app.elements.get(id).textContent;
-    assert.equal(text('hero-state'), '已关闭');
-    app.run('state.flags.enabled = true; renderSummary()');
-    assert.equal(text('hero-state'), '已启用');
-    assert.equal(text('stat-channels'), '2/3');
-    app.run('state.module = "disabled"; renderSummary()');
-    assert.equal(text('hero-state'), '模块已停用');
-    assert.equal(text('stat-channels'), '0/3');
-    app.run('state.module = "pending"; renderSummary()');
-    assert.equal(text('hero-state'), '待重启');
-    assert.equal(app.elements.get('toggle-enabled').checked, true);
-});
-
-test('settings loads logs on demand as plain text and keeps log errors separate from config', async () => {
-    const app = createApp();
-    app.run('bindEvents()');
-    app.bridge();
-    await app.run('loadAll()');
-    assert.equal(app.calls.some(({ command }) => command.endsWith(' logs')), false);
-    app.bridge((command) => {
-        assert.equal(command, `sh ${dir}/webui.sh logs`);
-        return [0, 'I/Yukari: <example>\nE/Yukari: failed\n', ''];
-    });
-    app.run('switchView("settings")');
-    await new Promise(setImmediate);
-    assert.equal(app.elements.get('logs').textContent, 'I/Yukari: <example>\nE/Yukari: failed');
-    assert.equal(app.elements.get('log-state').textContent, '最近 2 行');
-    assert.equal(app.elements.get('copy-logs').disabled, false);
-    app.bridge(() => [1, 'partial', 'permission denied']);
-    await app.elements.get('refresh-logs').listeners.click();
-    assert.match(app.elements.get('logs').textContent, /permission denied/);
-    assert.equal(app.elements.get('copy-logs').disabled, true);
-    assert.equal(app.elements.get('refresh-logs').disabled, false);
-    assert.equal(app.run('state.ready'), true);
-    app.bridge(() => [0, '', '']);
-    await app.run('loadLogs()');
-    assert.equal(app.elements.get('log-state').textContent, '暂无日志');
-});
-
-test('a superseded log read cannot overwrite a newer snapshot', async () => {
-    const app = createApp();
-    app.bridge();
-    await app.run('loadAll()');
-    app.bridge(() => null);
-    const old = app.run('loadLogs()');
-    const pending = app.calls.at(-1).callbackName;
-    app.bridge(() => [0, 'new', '']);
-    await app.run('loadLogs()');
-    app.context.window[pending](0, 'old', '');
-    await old;
-    assert.equal(app.elements.get('logs').textContent, 'new');
-});
-
-test('Expressive spatial springs overshoot, effects stay bounded and both settle', () => {
-    const app = createApp();
-    for (const [stiffness, damping] of [[800, .6], [380, .8], [3800, 1], [1600, 1]]) {
-        const curve = app.run(`spring(${stiffness}, ${damping})`);
-        const samples = curve.match(/linear\((.*)\)/)[1].split(',').map(Number);
-        assert.equal(samples[0], 0);
-        assert.equal(samples.at(-1), 1);
-        assert.equal(Math.max(...samples) > 1, damping < 1);
-        if (damping === 1) assert.deepEqual(samples, [...samples].sort((a, b) => a - b));
+    for (const ref of [
+        'assets/runtime.css',
+        'assets/style.css',
+        'assets/runtime.js',
+        'assets/i18n.js',
+        'assets/app.js',
+    ]) {
+        assert.ok(html.includes(ref), 'missing ' + ref);
     }
+
+    const resourceUrls = [...html.matchAll(/<(?:script[^>]+src|link[^>]+href|img[^>]+src)=["']([^"']+)["']/gi)]
+        .map((match) => match[1]);
+    assert.deepEqual(
+        resourceUrls.filter((url) => /^(?:https?:)?\/\//i.test(url)),
+        [],
+        'runtime resources must be local',
+    );
+
+    for (const id of [
+        'preview-badge', 'refresh', 'language-toggle', 'theme-toggle', 'save-state',
+        'hero-state', 'hero-version', 'hero-targets', 'toggle-enabled', 'loading',
+        'load-error', 'error-message', 'retry', 'toggle-features', 'toggle-resources',
+        'open-logs', 'action-force-stop', 'action-reset', 'open-about', 'add-manual',
+        'search', 'clear-search', 'count-all', 'count-selected', 'count-stale',
+        'bulk-menu', 'select-all', 'clear-all', 'app-list', 'app-empty',
+        'manual-dialog', 'manual-input', 'manual-error', 'manual-cancel',
+        'manual-confirm', 'logs-dialog', 'log-state', 'refresh-logs', 'copy-logs',
+        'logs', 'about-dialog', 'about-version', 'about-author', 'config-path',
+        'copy-path', 'confirm-dialog', 'confirm-title', 'confirm-message',
+        'confirm-cancel', 'confirm-ok', 'snackbar', 'snackbar-text', 'snackbar-action',
+    ]) {
+        assert.match(html, new RegExp('id=["\\\']' + id + '["\\\']'), 'missing #' + id);
+    }
+
+    assert.match(html, /<mdui-top-app-bar\b/);
+    assert.match(html, /<mdui-navigation-bar\b[^>]*id=["']bottom-nav["']/);
+    for (const value of ['module', 'apps', 'settings']) {
+        assert.match(html, new RegExp(`<mdui-navigation-bar-item\\b[^>]*value=["']${value}["']`));
+    }
+    assert.doesNotMatch(html, /status-banner|landscape\.svg/);
+
+    for (const filter of ['all', 'selected', 'stale']) {
+        assert.match(html, new RegExp('data-filter=["\\\']' + filter + '["\\\']'));
+    }
+});
+
+test('all entry assets exist locally and retired hero artwork is not referenced', () => {
+    const html = read(join(webroot, 'index.html'));
+    const refs = [...html.matchAll(/\b(?:src|href)=["']([^"'#]+)["']/g)]
+        .map((match) => match[1])
+        .filter((value) => !/^[a-z][a-z0-9+.-]*:/i.test(value));
+    const missing = refs.filter((value) => !existsSync(join(webroot, value)));
+
+    assert.deepEqual(missing, [], 'missing local assets: ' + missing.join(', '));
+    assert.equal(existsSync(asset('landscape.svg')), false, 'retired landscape artwork should be removed');
+    assert.doesNotMatch(read(asset('style.css')), /landscape\.svg|status-banner/);
+});
+
+test('icons use bundled SVG web components without icon-font ligatures', () => {
+    const html = read(join(webroot, 'index.html'));
+
+    assert.match(html, /<mdui-icon-[a-z0-9-]+/i);
+    assert.doesNotMatch(html, /<mdui-icon\b[^>]*\bname=/i);
+    assert.doesNotMatch(html, /\bicon=["'][a-z0-9_-]+["']/i);
+    assert.doesNotMatch(html, /Material Icons|Material Symbols|fonts\.googleapis/i);
+});
+
+test('first language follows navigator.language and explicit selection persists', () => {
+    const app = i18nContext(null, 'zh-CN');
+    assert.equal(app.run('language'), 'zh');
+    assert.equal(app.run('t("apps")'), '目标应用');
+
+    assert.equal(app.run('toggleLanguage()'), 'en');
+    assert.equal(app.run('t("apps")'), 'Target apps');
+    assert.equal(app.rootElement.lang, 'en');
+    assert.deepEqual(app.writes, [['yukari.language', 'en']]);
+
+    const stored = i18nContext('zh', 'en-US');
+    assert.equal(stored.run('language'), 'zh');
+    assert.equal(stored.run('setLanguage("unexpected")'), 'en');
+    assert.equal(stored.rootElement.lang, 'en');
+});
+
+test('runtime exposes the documented API and encodes bridge and preview safety paths', () => {
+    assert.ok(existsSync(asset('runtime.js')), 'assets/runtime.js has not been built yet');
+    const source = read(asset('runtime.js'));
+
+    assert.match(source, /YukariRuntime/);
+    for (const member of ['preview', 'load', 'save', 'logs', 'forceStop', 'applyTheme']) {
+        assert.match(source, new RegExp('\\b' + member + '\\b'), 'runtime missing ' + member);
+    }
+
+    assert.match(source, /webui\.sh/);
+    assert.match(source, /(?:localhost|127\.0\.0\.1)/);
+    assert.match(source, /file:/);
+    assert.match(source, /preview/);
+    assert.match(source, /getPackagesInfo|\.pm\(/);
+});
+
+test('runtime VM API reads manager data, preserves package labels, normalizes saves and retries reads', async () => {
+    const calls = [];
+    let failInfo = true;
+    const runtime = loadRuntimeApi({
+        command: async (command) => {
+            calls.push(command);
+            if (/for d in/.test(command)) {
+                return { errno: 0, stdout: '/data/adb/modules/Yukari\n', stderr: '' };
+            }
+            if (/webui\.sh info/.test(command) && failInfo) {
+                failInfo = false;
+                return { errno: 1, stdout: 'partial', stderr: 'read denied' };
+            }
+            if (/webui\.sh info/.test(command)) {
+                return { errno: 0, stdout: 'config=ready\nuser=0\nversion=2.0.0\n', stderr: '' };
+            }
+            if (/webui\.sh targets/.test(command)) {
+                return { errno: 0, stdout: 'com.example.b:worker\ncom.example.a\n', stderr: '' };
+            }
+            if (/webui\.sh apps/.test(command)) {
+                return { errno: 0, stdout: 'com.example.a\ncom.example.b\n', stderr: '' };
+            }
+            if (/accent1_600/.test(command)) {
+                return { errno: 0, stdout: '#ff123456\n', stderr: '' };
+            }
+            if (/webui\.sh save/.test(command)) {
+                return { errno: 0, stdout: 'saved\n', stderr: '' };
+            }
+            throw new Error('unexpected command ' + command);
+        },
+        packages(requested) {
+            assert.deepEqual(Array.from(requested), ['com.example.a', 'com.example.b']);
+            return [{ packageName: 'com.example.a', appLabel: 'Alpha', userId: 0 }];
+        },
+    });
+
+    await assert.rejects(runtime.api.load(), /read denied/);
+    const loaded = await runtime.api.load();
+    assert.deepEqual(Array.from(loaded.targets), ['com.example.b:worker', 'com.example.a']);
+    assert.deepEqual(Array.from(loaded.apps), ['com.example.a', 'com.example.b']);
+    assert.equal(loaded.labels['com.example.a'], 'Alpha');
+    assert.equal(loaded.labels['com.example.b'], 'com.example.b');
+    assert.equal(loaded.seed, '#123456');
+
+    await runtime.api.save({
+        enabled: true,
+        hide_features: false,
+        hide_resources: true,
+        targets: ['com.example.b:worker', 'com.example.a', 'com.example.a'],
+    });
+    const saveCommand = calls.find((command) => /webui\.sh save/.test(command));
+    assert.ok(saveCommand);
+    assert.deepEqual(JSON.parse(saveCommand.match(/save '([\s\S]*)'$/)[1]), {
+        enabled: true,
+        hide_features: false,
+        hide_resources: true,
+        targets: ['com.example.a', 'com.example.b:worker'],
+    });
+    assert.ok(calls.filter((command) => /webui\.sh info/.test(command)).length >= 2);
+});
+
+test('runtime preview API is memory-only and file mode without preview cannot read or write', async () => {
+    const preview = loadRuntimeApi({
+        preview: true,
+        command: async () => {
+            throw new Error('preview must not call the bridge');
+        },
+    });
+
+    assert.equal(preview.api.preview, true);
+    const loaded = await preview.api.load();
+    assert.equal(loaded.info.config, 'ready');
+    assert.ok(loaded.targets.length > 0);
+    await preview.api.save({
+        enabled: false,
+        hide_features: true,
+        hide_resources: true,
+        targets: ['com.example.preview'],
+    });
+    assert.equal((await preview.api.load()).targets[0], 'com.example.preview');
+    assert.equal(await preview.api.forceStop(), 1);
+    assert.match(await preview.api.logs(), /Yukari/);
+    preview.api.applyTheme('dark', '#123456');
+    assert.equal(preview.document.documentElement.dataset.dark, 'true');
+
+    const blocked = loadRuntimeApi({ command: async () => ({ errno: 0, stdout: '', stderr: '' }) });
+    assert.equal(blocked.api.preview, false);
+    await assert.rejects(blocked.api.load(), /bridge|backend/i);
+    await assert.rejects(blocked.api.save({
+        enabled: true,
+        hide_features: true,
+        hide_resources: true,
+        targets: [],
+    }), /bridge|backend/i);
+});
+
+test('app uses YukariRuntime and does not own a private root bridge', () => {
+    const source = read(asset('app.js'));
+
+    for (const member of ['load', 'save', 'logs', 'forceStop', 'applyTheme']) {
+        assert.match(
+            source,
+            new RegExp('(?:YukariRuntime|runtime)\\.' + member + '\\b'),
+            'app.js must use runtime.' + member + '()',
+        );
+    }
+
+    assert.doesNotMatch(source, /\bwindow\.ksu\b|\bksu\.exec\s*\(/);
+    assert.doesNotMatch(source, /\bfetch\s*\(|XMLHttpRequest|WebSocket|EventSource/);
+});
+
+test('official kernelsu SDK forwards exec through the native string callback bridge', {
+    skip: existsSync(sdkSourcePath) ? false : 'kernelsu SDK source is unavailable',
+}, async () => {
+    const calls = [];
+    let sdkWindow;
+    const manager = {
+        exec(command, options, callback) {
+            calls.push({ command, options, callback });
+            queueMicrotask(() => sdkWindow[callback](0, 'ok\n', ''));
+        },
+        pm() {
+            return {
+                version: () => 2,
+                getPackagesInfo: () => '[]',
+                listPackages: () => '[]',
+            };
+        },
+    };
+
+    const loaded = loadOfficialKernelSuSdk(manager);
+    sdkWindow = loaded.window;
+    const result = await loaded.sdk.exec('sh /data/adb/modules/Yukari/webui.sh info');
+
+    assert.equal(result.errno, 0);
+    assert.equal(result.stdout, 'ok\n');
+    assert.equal(typeof calls[0].options, 'string');
+    assert.deepEqual(JSON.parse(calls[0].options), {});
+    assert.equal(typeof calls[0].callback, 'string');
+    assert.match(calls[0].callback, /^exec_callback_/);
+    assert.equal(Object.hasOwn(sdkWindow, calls[0].callback), false);
+});
+
+test('official kernelsu pm facade forwards package arrays and preserves per-user records', {
+    skip: existsSync(sdkSourcePath) ? false : 'kernelsu SDK source is unavailable',
+}, () => {
+    const requests = [];
+    const manager = {
+        exec() {},
+        pm() {
+            return {
+                version: () => 4,
+                listPackages: () => '[]',
+                getPackagesInfo(packages) {
+                    requests.push(JSON.parse(packages));
+                    return JSON.stringify([
+                        { packageName: 'com.example.a', appLabel: 'Example A', userId: 0 },
+                        { packageName: 'com.example.a', appLabel: 'Work A', userId: 10 },
+                    ]);
+                },
+            };
+        },
+    };
+
+    const { sdk } = loadOfficialKernelSuSdk(manager);
+    assert.equal(sdk.pm.support, true);
+    assert.equal(sdk.pm.version, 4);
+    const entries = sdk.pm.getPackagesInfo(['com.example.a']);
+
+    assert.deepEqual(requests, [['com.example.a']]);
+    assert.equal(entries.length, 2);
+    assert.equal(entries[0].userId, 0);
+    assert.equal(entries[1].userId, 10);
+});
+
+test('backend preserves read, save, log and force-stop error surfaces', () => {
+    const source = read(join(root, 'module/webui.sh'));
+
+    for (const command of ['info)', 'targets)', 'apps)', 'logs)', 'save)', 'force-stop)']) {
+        assert.ok(source.includes(command), 'backend missing ' + command);
+    }
+
+    assert.match(source, /payload requires a targets array/);
+    assert.match(source, /payload does not match the config schema/);
+    assert.match(source, /validate_save_payload\(\)/);
+    assert.match(
+        source,
+        /key != "enabled" && key != "hide_features" && key != "hide_resources" && key != "targets"/,
+    );
+    assert.match(
+        source,
+        /!seen\["enabled"\].*!seen\["hide_features"\].*!seen\["hide_resources"\].*!seen\["targets"\]/s,
+    );
+    assert.match(source, /tmp="\$MODDIR\/\.config\.json\.\$\$"/);
+    assert.doesNotMatch(source, /CONFIG\.tmp/);
+    assert.match(source, /mv -f "\$tmp" "\$CONFIG"/);
+    assert.match(source, /current_user\(\)/);
+    assert.match(source, /user=\$\(am get-current-user/);
+    assert.match(source, /pm list packages -3 --user "\$\(current_user\)"/);
+    assert.match(source, /package=\$\{target%%:\*\}/);
+    assert.match(source, /am force-stop --user "\$user" "\$package"/);
+    assert.match(source, /pipefail/);
+});
+
+test('Node contract test has no third-party require dependency', () => {
+    const source = read(__filename);
+    assert.doesNotMatch(source, /require\(["'](?:playwright|mdui|kernelsu|esbuild)["']\)/);
 });

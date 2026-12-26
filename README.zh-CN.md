@@ -65,35 +65,18 @@ Parcel 位置时保守放行。
 
 ### WebUI
 
-模块自带 WebUI，前端位于 `webroot/`，后端为 `webui.sh`，二者随模块 ZIP 一起安装。
-WebUI 以 AndroidX Material 3 1.5.0 的 Expressive 组件令牌为基准，用 HTML、CSS 和 JS 在 WebView 中实现。
-浅色和深色使用 Material Color Utilities 的 Tonal Spot 2025 色彩角色（种子 `#6a49c8`），支持跟随系统和手动切换。
-图标字体离线打包。参见[组件映射、适配范围与验证方法](docs/webui.md)。
+Yukari 自带离线 WebUI。在 **KernelSU / APatch** 中从模块卡片打开。在 **Magisk**
+中，通过 KSU WebUI Standalone 或 WebUI X 打开 Yukari。
 
-打开方式：
+- **模块**显示总开关、模块状态、版本和已选目标数。
+- **应用**支持搜索和筛选目标，也可手动添加包名或 `com.example.app:remote` 这样的进程名。
+- **设置**包含特性与资源过滤开关、运行日志、强停、恢复默认设置和「关于」对话框。
 
-- **KernelSU / APatch**：模块卡片上的 WebUI 入口（原生支持模块 `webroot`）。
-- **Magisk**：在 KSU WebUI Standalone 或 WebUI X 中直接打开 Yukari。
-  模块不再提供 Action 入口。
+使用底部导航切换页面。配置改动会自动保存，保存失败时可重试。顶栏可切换英文和
+简体中文，以及跟随系统、浅色和深色主题。初始语言跟随 WebView，中文环境使用简体
+中文，其他语言使用英文。WebView 允许本地存储时会记住手动选择的语言。
 
-首页的运行状态来自模块目录、停用标记和配置开关，不代表每个目标进程都已加载模块。
-进入「功能」页时读取最近 150 行 Yukari 日志，可手动刷新或复制；「关于」页提供模块简介和 GitHub 项目链接。
-
-WebUI 提供：
-
-- 点击首页顶栏的放大镜，按应用名或包名搜索。点 × 或按 Esc 先清空关键词，再退出搜索。
-  可按 `全部 / 已选 / 失效规则` 筛选。全选和全不选只影响当前结果，清空则移除
-  全部规则（包括进程规则和失效规则）。三种操作均可撤销。
-  包名保留在副标题和配置中；无法获取信息的应用使用包名和通用图标。
-- 勾选即写入 `config.json`，自动保存，无需手动提交。
-- 手动添加包名，或写成 `com.example.app:remote` 只匹配单个进程。
-- 总开关与 `hide_features`、`hide_resources` 两条通道的独立开关。
-- 一键强制停止目标应用，让新配置立即生效；失效规则（已卸载应用）会继续保留。
-
-后端子命令：`webui.sh info`、`targets`、`apps`、`logs`、`save '<json>'`、`force-stop`。
-`save` 接收作为一个 shell 参数传入的 JSON 对象，原子替换配置文件
-（先写 `config.json.tmp` 再改名）。页面需要管理器提供原生 `ksu` 桥接；
-缺少桥接或读取失败时显示错误并禁用编辑，可点击右上角刷新重试。
+管理器集成、保存流程和本地预览见 [WebUI 指南](docs/webui.md)。
 
 ### 构建
 
@@ -103,21 +86,12 @@ bash scripts/build.sh android  # SDK 准备、Gradle 编译、ZIP 验证
 # 或完整执行：bash scripts/build.sh all
 ```
 
-Android 构建需 JDK 17，以及带命令行工具的 Android SDK；设置 `JAVA_HOME` 和
-`ANDROID_HOME`（或 `ANDROID_SDK_ROOT`）。官方 Wrapper 固定 Gradle 8.11.1 并
-校验下载哈希；SDK、NDK、CMake 版本统一写在 `gradle.properties`。产物为
-`out/Yukari.zip`，详见[构建说明](docs/build.md)。
+Android 构建需要 JDK 17 和 Android SDK 命令行工具。设置 `JAVA_HOME` 和
+`ANDROID_HOME`（或 `ANDROID_SDK_ROOT`）。模块 ZIP 位于 `out/Yukari.zip`。
+构建依赖、打包和 CI 见[构建指南](docs/build.md)。
 
-CI 将宿主验证与 Android 打包拆为独立任务。每次显示实际构建提交，并将阶段
-日志保留在 `out/diagnostics/`。修改后需推送新提交触发新运行；对旧 Actions
-运行点“重新运行”，仍会使用旧提交和旧工作流。
-
-可在具有 C++20 编译器、CMake、make、binutils 和 JDK JNI 头文件的 Linux/WSL
-环境运行回归测试，详见[测试依赖与覆盖范围](tests/native/README.md)：
-
-```bash
-bash tests/native/run.sh
-```
+测试说明见 [native 测试](tests/native/README.md)、[构建基础设施测试](tests/build/README.md)
+和 [WebUI 测试](tests/webui/README.md)。
 
 各通道在特化前独立安装，特化后日志分别报告 `services`、`cache`、
 `feature_query`、`feature_enum`、`resources` 的 `off`、`ready`、`partial`

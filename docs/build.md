@@ -2,17 +2,16 @@
 
 ## 环境与版本
 
-Linux/WSL 是脚本支持的构建环境。宿主验证需 Git、Bash、C++20 编译器、
-Python 3.9+、CMake、make、binutils、Node.js 18+ 和 JDK JNI 头文件；Android 构建需 JDK 17
-和 Android SDK 命令行工具。
-GitHub 的 Ubuntu runner 已提供这些基础工具，构建不再调用 setup-android action。
+构建脚本支持 Linux/WSL。宿主验证需要 Git、Bash、C++20 编译器、Python 3.9+、
+CMake、make、binutils 和 JDK JNI 头文件。WebUI 本地开发和测试需要 Node.js 20+，
+建议使用与 CI 一致的 Node.js 24 LTS。Android 构建需要 JDK 17 和 Android SDK 命令行工具。
 
 - Gradle 版本和分发 SHA-256：`gradle/wrapper/gradle-wrapper.properties`。
 - AGP 版本：根目录 `build.gradle.kts`。
 - compile/target/min SDK、Build Tools、NDK、CMake：`gradle.properties`。
 - SDK 准备脚本和 Gradle 读取相同的版本属性，避免两处漂移。
 
-本地示例（路径替换为实际安装位置）：
+请从仓库根目录执行以下命令，并将示例路径替换为实际安装位置。
 
 ```bash
 export JAVA_HOME=/path/to/jdk-17
@@ -29,7 +28,7 @@ bash scripts/build.sh all
 
 | 命令 | 行为 |
 | --- | --- |
-| `bash scripts/build.sh test` | native 回归与构建基础设施测试，不准备 SDK。 |
+| `bash scripts/build.sh test` | 运行 native、构建基础设施和 WebUI Node 测试，无需 Android SDK。 |
 | `bash scripts/build.sh android` | 检查 JDK、准备 SDK、使用 Wrapper 编译 release、打包并验证。 |
 | `bash scripts/build.sh all` | 先测试，再执行 Android 构建；无参数时默认此模式。 |
 | `bash scripts/build.sh package` | 使用已有 Gradle 编译产物重新打包。 |
@@ -51,16 +50,25 @@ bash scripts/package.sh --library /path/to/libyukari.so --output /path/to/Yukari
 
 打包使用输出目录内的隔离暂存目录。只有完整验证成功，才原子替换目标 ZIP；
 失败不破坏已有 ZIP。CI 的版本号只写入暂存 `module.prop`，不修改仓库原文件。
-ELF 验证要求 AArch64 动态库且仅导出 Zygisk 入口；ZIP 验证检查必要文件、
-重复/危险路径、CRC 和模块属性。暂存内容除脚本与 `zygisk/arm64-v8a.so` 外，
-还包括 WebUI 的 `webroot/index.html`、`webroot/assets/style.css`、
-`webroot/assets/app.js`、缺省图标 `webroot/assets/app-placeholder.svg`、图标字体及许可文件
-`webroot/assets/material-symbols.woff2`、`webroot/assets/NOTICE.txt` 与后端 `webui.sh`；模块不包含 `action.sh`。`webui.sh` 与其他入口脚本同为
-`0755`，`webroot` 下的静态文件为 `0644`，缺失任一文件都会使打包失败。
+ELF 验证要求 AArch64 动态库且仅导出 Zygisk 入口。ZIP 验证检查条目清单、
+重复或危险路径、CRC 和模块属性。打包和 ZIP 校验共用 `scripts/package-files.txt`。
+ZIP 回归测试独立断言精确的条目集合。生成的 native 库放在 `zygisk/arm64-v8a.so`。
+入口脚本使用 `0755`，WebUI 静态文件使用 `0644`。
 
-WebUI 使用 Material Color Utilities 0.4.0 导出的 Tonal Spot 2025 色彩角色。
-`python3 tools/monet.py --verify` 检查浅色、深色和跟随系统的 CSS 令牌。
-生成器和颜色基准不打包。详见[组件规范与验证](webui.md)。
+## WebUI 运行时
+
+`module/webroot/assets/` 下的 `runtime.js`、`runtime.css` 和 `NOTICE.txt`
+随仓库提交。打包按分发清单复制这些文件，无需 npm。
+
+依赖由 `tools/webui/package-lock.json` 锁定。在仓库根目录运行以下命令重建并更新
+运行时与第三方声明。
+
+```sh
+npm ci --prefix tools/webui
+npm run --prefix tools/webui build
+```
+
+## 构建日志与产物
 
 每次统一入口运行创建 `out/diagnostics/<模式>.<随机ID>/`，记录源码提交、
 请求 ref/SHA、工作区状态及各阶段日志。失败时输出对应目录，旧日志不会冒充
@@ -70,9 +78,14 @@ WebUI 使用 Material Color Utilities 0.4.0 导出的 Tonal Spot 2025 色彩角�
 
 ## GitHub Actions
 
-`host-tests` 先验证 native 与构建脚本；`android-build` 依赖它成功后再准备
-SDK、编译和打包。main、dev、codex/** 推送，以及 pull request 和手动触发均可
-运行。实际 checkout 必须与事件的 `GITHUB_SHA` 一致。
+`host-tests` 通过 `setup-node` 配置 Node.js 24，执行 `npm ci --prefix tools/webui`，
+重建 WebUI 并核对 `runtime.js`、`runtime.css` 和 `NOTICE.txt` 是否与仓库版本一致。
+配置 JDK 17 后，运行 `bash scripts/build.sh test`（含 WebUI Node 测试），再安装
+Chromium 及其系统依赖并运行浏览器测试。`host-tests` 通过后，`android-build`
+准备 SDK、编译并打包 Android 模块。详见 [WebUI 测试说明](../tests/webui/README.md)。
+
+main、dev、codex/** 推送，以及 pull request 和手动触发均可运行。实际 checkout
+必须与事件的 `GITHUB_SHA` 一致。
 
 重新运行历史任务不会切换到新代码。验证修复时应推送包含修复的新提交，或在
 手动触发时选择正确分支，并核对日志中的完整提交哈希。下载的日志只作为诊断

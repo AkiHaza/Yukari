@@ -1,182 +1,551 @@
-// Optional browser contract tests. Run with Playwright on the Node resolution path.
+'use strict';
+
 const assert = require('node:assert/strict');
-const { test } = require('node:test');
-const { resolve } = require('node:path');
+const { existsSync } = require('node:fs');
+const { createRequire } = require('node:module');
+const { join, resolve } = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { chromium } = require('playwright');
+const { test } = require('node:test');
 
-const url = pathToFileURL(resolve(__dirname, '../../module/webroot/index.html')).href;
+const root = resolve(__dirname, '../..');
+const entry = join(root, 'module/webroot/index.html');
+const { chromium } = createRequire(join(root, 'tools/webui/package.json'))('playwright');
 
-function mockManager() {
-    const longName = 'com.example.' + 'long'.repeat(15);
+function launchBrowser() {
+    const executablePath = process.env.CHROME_PATH;
+    if (executablePath) {
+        return chromium.launch({ executablePath, headless: true });
+    }
+    // Both channels use the full browser in headless mode.
+    const channel = existsSync(chromium.executablePath()) ? 'chromium' : 'chrome';
+    return chromium.launch({ channel, headless: true });
+}
+
+function managerInit() {
+    const state = {
+        calls: [],
+        saves: [],
+        packageRequests: [],
+        targetReads: 0,
+        failNext: Object.create(null),
+        holdLoad: Boolean(window.__holdManagerLoad),
+        pending: [],
+    };
+    window.__managerState = state;
+    window.__releaseManagerLoad = () => {
+        state.holdLoad = false;
+        const pending = state.pending.splice(0);
+        pending.forEach((respond) => queueMicrotask(respond));
+    };
+
+    const outputs = {
+        info: [
+            'config=ready',
+            'module=installed',
+            'enabled=true',
+            'hide_features=true',
+            'hide_resources=false',
+            'targets=2',
+            'user=0',
+            'version=2.0.0',
+            'code=200',
+            'author=AkiHaza',
+            'path=/data/adb/modules/Yukari/config.json',
+        ].join('\n'),
+        targets: 'com.example.alpha\ncom.removed.app:worker\n',
+        forceStopTargets: 'com.example.alpha\ncom.removed.app:worker\n',
+
+        apps: [
+            'com.example.alpha',
+            'com.example.beta',
+            'com.example.longpackage.with.a.very.long.identifier',
+        ].join('\n'),
+        logs: 'I/Yukari: started\nE/Yukari: sample error\n',
+        'force-stop': 'stopped=2\n',
+    };
+
+    const packages = [
+        { packageName: 'com.example.alpha', appLabel: 'Alpha', userId: 0 },
+        { packageName: 'com.example.beta', appLabel: 'Beta', userId: 0 },
+        {
+            packageName: 'com.example.longpackage.with.a.very.long.identifier',
+            appLabel: 'Long Example Application',
+            userId: 0,
+        },
+    ];
+
+    function kindOf(command) {
+        if (/webui\.sh\s+info(?:\s|$)/.test(command)) return 'info';
+        if (/webui\.sh\s+targets(?:\s|$)/.test(command)) return 'targets';
+        if (/webui\.sh\s+apps(?:\s|$)/.test(command)) return 'apps';
+        if (/webui\.sh\s+logs(?:\s|$)/.test(command)) return 'logs';
+        if (/webui\.sh\s+force-stop(?:\s|$)/.test(command)) return 'force-stop';
+        if (/webui\.sh\s+save(?:\s|$)/.test(command)) return 'save';
+        if (/for\s+d\s+in[\s\S]*Yukari/.test(command)) return 'resolve';
+        return 'other';
+    }
+
     window.ksu = {
-        getPackagesInfo: () => JSON.stringify([
-            { packageName: 'com.example.a', appLabel: '示例 A' },
-            { packageName: 'com.example.b', appLabel: '示例 B' },
-            { packageName: longName, appLabel: '示例 C 长应用名用来检查列表换行' },
-        ]),
-        exec(cmd, opts, callback) {
-            const replies = {
-                info: 'config=ready\nversion=2.0.0\nauthor=AkiHaza\nenabled=true\nhide_resources=false',
-                apps: 'com.example.a\ncom.example.b\n' + longName, targets: 'com.example.a', logs: 'I/Yukari: test',
+        exec(command, options, callback) {
+            state.calls.push({ command, options: JSON.parse(options || '{}') });
+            const kind = kindOf(command);
+            const failure = state.failNext[kind];
+
+            if (kind === 'save') {
+                const match = command.match(/\bwebui\.sh\s+save\s+'([\s\S]*)'\s*$/);
+                if (match) {
+                    try {
+                        state.saves.push(JSON.parse(match[1]));
+                    } catch (_) {
+                        state.saves.push({ parseError: match[1] });
+                    }
+                }
+            }
+
+            const respond = () => {
+                if (failure) {
+                    delete state.failNext[kind];
+                    window[callback](
+                        failure.errno || 1,
+                        failure.stdout || '',
+                        failure.stderr || 'mock failure',
+                    );
+                    return;
+                }
+
+                const stdout = kind === 'resolve'
+                    ? '/data/adb/modules/Yukari\n'
+                    : kind === 'save'
+                        ? 'saved\n'
+                        : kind === 'targets'
+                            ? (++state.targetReads === 1 ? outputs.targets : outputs.forceStopTargets)
+                            : outputs[kind] || '';
+                window[callback](0, stdout, '');
             };
-            const result = cmd.startsWith('for d in') ? '/data/adb/modules/Yukari' : replies[cmd.split(' ').at(-1)];
-            queueMicrotask(() => window[callback](0, result || '', ''));
+
+            if (state.holdLoad && kind === 'resolve') {
+                state.pending.push(respond);
+                return;
+            }
+
+            if (failure) {
+                delete state.failNext[kind];
+                queueMicrotask(() => window[callback](
+                    failure.errno || 1,
+                    failure.stdout || '',
+                    failure.stderr || 'mock failure',
+                ));
+                return;
+            }
+
+            const stdout = kind === 'resolve'
+                ? '/data/adb/modules/Yukari\n'
+                : kind === 'save'
+                    ? 'saved\n'
+                    : kind === 'targets'
+                        ? (++state.targetReads === 1 ? outputs.targets : outputs.forceStopTargets)
+                        : outputs[kind] || '';
+            queueMicrotask(() => window[callback](0, stdout, ''));
+        },
+        pm() {
+            return {
+                version: () => 4,
+                listPackages: () => '[]',
+                getPackagesInfo(payload) {
+                    const requested = JSON.parse(payload);
+                    state.packageRequests.push(requested);
+                    return JSON.stringify(packages.filter((entry) =>
+                        requested.includes(entry.packageName)));
+                },
+            };
         },
     };
 }
 
-// Compare rendered boxes (not just declared CSS) to the component tokens in docs/webui.md.
-test('Material 3 Expressive WebView contracts', async (t) => {
-    const browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || undefined });
-    t.after(() => browser.close());
-    const page = await browser.newPage({ reducedMotion: 'reduce', locale: 'zh-CN' });
-    page.setDefaultTimeout(4000);
-    await page.addInitScript(mockManager);
-    const errors = [];
-    page.on('pageerror', error => errors.push(error.message));
-    const css = (selector, prop, pseudo) => page.locator(selector).first().evaluate(
-        (node, [prop, pseudo]) => getComputedStyle(node, pseudo)[prop], [prop, pseudo]);
-    const size = async (selector, width, height, pseudo) => {
-        for (const [key, value] of Object.entries({ width, height })) {
-            if (value !== null) assert.equal(await css(selector, key, pseudo), `${value}px`, `${selector} ${pseudo || ''} ${key}`);
-        }
-    };
-    const targets = async () => {
-        const failures = await page.evaluate(() => {
-            const nodes = document.querySelectorAll('button, a, summary, .switch-row, .app-row, input[type=search], #manual-input');
-            return [...nodes].filter(node => {
-                const { width, height } = node.getBoundingClientRect();
-                return width && height && (width < 48 || height < 48);
-            }).map(node => node.id || node.className);
+function entryUrl(query = '') {
+    const url = pathToFileURL(entry);
+    url.search = query;
+    return url.href;
+}
+
+async function newPage(browser, options = {}) {
+    const context = await browser.newContext({
+        locale: options.locale || 'zh-CN',
+        colorScheme: options.colorScheme || 'light',
+        reducedMotion: 'reduce',
+    });
+    if (options.holdLoad) {
+        await context.addInitScript(() => {
+            window.__holdManagerLoad = true;
         });
-        assert.deepEqual(failures, [], 'interactive targets below 48dp');
-        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), page.viewportSize().width);
-    };
-    await page.goto(url);
-    await page.waitForSelector('.app-row');
-    assert.equal(await page.evaluate(async () => {
-        await document.fonts.ready;
-        return [...document.fonts].some(font => font.family.includes('Material Symbols') && font.status === 'loaded');
-    }), true, 'local icon font');
-    for (const width of [320, 360, 393, 599, 600, 840, 1200]) {
-        await page.setViewportSize({ width, height: 852 });
-        await page.click('#tab-apps');
-        await targets();
-        await size('#appbar', null, 64);
-        await size('#navbar', width < 600 ? width : 96, width < 600 ? 64 : 852);
-        await size('.navbar__indicator', 56, 32);
-        await size('.navbar__indicator .icon', 24, 24);
-        assert.equal(await css('#status-panel', 'borderRadius'), '28px');
-        assert.equal(await css('.hero__stats', 'columnGap'), '2px');
-        assert.equal(await css('#hero-state', 'lineHeight'), '40px');
-        const card = await page.locator('#status-panel').boundingBox();
-        const stats = await page.locator('.hero__stats').boundingBox();
-        const title = await page.locator('#hero-state').boundingBox();
-        assert.ok(stats.x + stats.width <= card.x + card.width && stats.y + stats.height <= card.y + card.height);
-        assert.ok(width < 840 ? title.y + title.height <= stats.y : title.x + title.width <= stats.x);
-        await size('#status-panel .sakura', 72, 72);
-        await size('#search-open', 40, 40, '::before');
-        assert.equal(await page.isVisible('#app-search'), false);
-        await page.click('#search-open');
-        await targets();
-        await size('#appbar', null, 64);
-        await size('.searchfield', null, 56);
-        assert.equal(await page.evaluate(() => document.activeElement.id), 'search');
-        assert.equal(await page.isVisible('#status-panel'), false);
-        await page.click('#search-clear');
-        assert.equal(await page.isVisible('#status-panel'), true);
-        if (width === 320) {
-            const long = page.locator('.app-row').filter({ hasText: 'longlong' });
-            for (const part of ['.app-name', '.app-meta']) {
-                assert.equal(await long.locator(part).evaluate(node =>
-                    node.scrollWidth <= node.clientWidth && node.clientHeight > parseFloat(getComputedStyle(node).lineHeight)), true);
-            }
-        }
-        await size('#add-manual', null, 40, '::before');
-        await size('#refresh', 40, 40, '::before');
-        await size('.filter', null, 40, '::before');
-        await size('.app-check', 18, 18);
-        assert.equal(await css('#add-manual', 'paddingLeft'), '16px');
-        assert.equal(await css('#add-manual', 'fontSize'), '14px');
-        assert.equal(await css('#add-manual', 'columnGap'), '8px');
-        await size('.app-row', null, 72);
-        await size('.app-icon', 40, 40);
-        assert.equal(await css('.connected', 'columnGap'), '2px');
-        assert.equal(await css('#app-list', 'rowGap'), '2px');
-        assert.equal(await css('.app-row.is-on', 'borderRadius'), '16px');
-        assert.equal(await css('.app-name', 'fontSize'), '16px');
-        assert.equal(await css('.app-meta', 'lineHeight'), '20px');
-        await page.click('#tab-settings');
-        await targets();
-        await size('.switch', 52, 32);
-        await size('#toggle-enabled', 24, 24, '::before');
-        await size('#toggle-resources', 16, 16, '::before');
-        await page.click('#tab-about');
-        await targets();
-        await size('#view-about .sakura', 96, 96);
-        assert.equal(await page.textContent('#about-author'), '作者 秋山薰');
-        assert.equal(await page.locator('#view-about .sakura use').getAttribute('href'),
-            await page.locator('#status-panel .sakura use').getAttribute('href'));
     }
-    await page.setViewportSize({ width: 393, height: 852 });
-    await page.click('#tab-apps');
-    // Reuse list nodes while narrowing the search, including failed icon loads.
-    await page.waitForSelector('.app-icon.loaded');
-    const icon = await page.locator('.app-icon').first().elementHandle();
-    assert.match(await icon.getAttribute('src'), /app-placeholder\.svg$/);
-    await page.keyboard.press('Control+f');
-    await page.fill('#search', 'EXAMPLE.B');
-    const rows = page.locator('.app-row:visible');
-    assert.equal(await rows.count(), 1);
-    assert.equal(await page.textContent('#count-selected'), '0');
-    assert.equal(await page.textContent('#app-heading'), '搜索结果 · 1');
-    assert.equal(await css('.app-row:visible', 'borderRadius'), '16px');
-    await page.click('#search-clear');
-    assert.equal(await rows.count(), 3);
-    assert.equal(await page.evaluate(node => node === document.querySelector('.app-icon'), icon), true);
-    await page.fill('#search', '示例 B');
-    await page.click('#select-all');
-    assert.equal(await page.textContent('#stat-targets'), '2');
-    await page.keyboard.press('Escape');
-    assert.equal(await page.inputValue('#search'), '');
-    assert.equal(await page.isVisible('#app-search'), true);
-    await page.keyboard.press('Escape');
-    assert.equal(await page.evaluate(() => document.activeElement.id), 'search-open');
-    assert.equal(await page.locator('.app-check:checked').count(), 2);
-    await page.click('#snackbar-action');
-    await page.click('#search-open');
-    await page.fill('#search', 'unmatched');
-    assert.equal(await page.isVisible('#app-empty'), true);
-    await page.click('#tab-about');
-    assert.equal(await page.isVisible('#search-open'), false);
-    assert.equal(await page.isVisible('#app-search'), false);
-    await page.click('#tab-apps');
-    assert.equal(await rows.count(), 3);
-    await page.click('[data-filter=selected]');
-    assert.equal(await page.locator('.filter[aria-pressed=true]').getAttribute('data-filter'), 'selected');
-    assert.equal(await rows.count(), 1);
-    await page.click('#deselect-all');
-    assert.equal(await page.locator('#stat-targets').textContent(), '0');
-    await page.click('#snackbar-action');
-    assert.equal(await page.locator('#stat-targets').textContent(), '1');
-    await page.click('#add-manual');
-    await targets();
-    await size('#sheet-handle', 32, 4);
-    await size('#manual-input', null, 56);
-    await page.keyboard.press('Escape');
-    await page.focus('#tab-apps');
-    await page.keyboard.press('ArrowRight');
-    assert.equal(await page.locator('[role=tab][aria-selected=true]').getAttribute('id'), 'tab-settings');
-    await page.locator('#toggle-enabled').hover();
-    await page.mouse.down();
-    await size('#toggle-enabled', 28, 28, '::before');
-    await page.mouse.up();
-    assert.equal(await page.locator('#toggle-features').isDisabled(), true);
-    await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
-    assert.equal(await css('html', 'colorScheme'), 'dark');
-    assert.equal(await css('.switch', 'transitionDuration'), '0s');
-    await page.emulateMedia({ reducedMotion: 'no-preference' });
-    assert.match(await css('.switch', 'transitionTimingFunction', '::before'), /linear\(/);
-    assert.deepEqual(errors, []);
+    if (options.manager !== false) await context.addInitScript(managerInit);
+
+    const page = await context.newPage();
+    page.setDefaultTimeout(5000);
+
+    const pageErrors = [];
+    const consoleErrors = [];
+    const remoteRequests = [];
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+    page.on('console', (message) => {
+        if (message.type() === 'error') consoleErrors.push(message.text());
+    });
+    page.on('request', (request) => {
+        if (/^https?:/i.test(request.url())) remoteRequests.push(request.url());
+    });
+
+    return { context, page, pageErrors, consoleErrors, remoteRequests };
+}
+
+async function fillTextField(page, selector, value) {
+    await page.locator(selector).evaluate((host, payload) => {
+        const input = host.shadowRoot?.querySelector('input, textarea');
+        if (!input) throw new Error(payload.selector + ' internal input is missing');
+        input.value = payload.value;
+        input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+    }, { selector, value });
+}
+
+async function clickDropdownItem(page, dropdownSelector, itemSelector) {
+    const dropdown = page.locator(dropdownSelector);
+    await dropdown.locator('[slot="trigger"]').click();
+    const item = page.locator(itemSelector);
+    await item.waitFor({ state: 'visible' });
+    await item.click();
+}
+
+async function openView(page, view) {
+    await page.locator('#bottom-nav mdui-navigation-bar-item[value="' + view + '"]').click();
+    await page.waitForFunction((expected) => {
+        const panel = document.querySelector('[data-page-view="' + expected + '"]');
+        return panel && !panel.hidden && document.querySelector('#bottom-nav')?.value === expected;
+    }, view);
+}
+
+async function waitReady(page) {
+    await page.waitForFunction(() => {
+        const loading = document.querySelector('#loading');
+        const error = document.querySelector('#load-error');
+        return window.YukariRuntime && loading?.hidden && error?.hidden;
+    });
+}
+
+async function assertNoHorizontalOverflow(page, width) {
+    const result = await page.evaluate(() => ({
+        html: document.documentElement.scrollWidth,
+        body: document.body.scrollWidth,
+    }));
+    assert.ok(result.html <= width, 'html overflows at ' + width + 'px');
+    assert.ok(result.body <= width, 'body overflows at ' + width + 'px');
+}
+
+async function assertSvgIcons(page) {
+    const failures = await page.evaluate(() => [...document.querySelectorAll('*')]
+        .filter((node) => node.localName.startsWith('mdui-icon-'))
+        .filter((node) => !node.shadowRoot?.querySelector('svg'))
+        .map((node) => node.localName));
+    assert.deepEqual(failures, [], 'every icon component should render a shadow SVG');
+}
+
+async function assertClickable(page) {
+    const failures = await page.evaluate(() => {
+        const selector = [
+            'button:not([disabled])',
+            'a[href]',
+            'mdui-button:not([disabled])',
+            'mdui-button-icon:not([disabled])',
+            'mdui-menu-item:not([disabled])',
+            'mdui-switch:not([disabled])',
+            'mdui-checkbox:not([disabled])',
+            'mdui-text-field:not([disabled])',
+        ].join(',');
+
+        return [...document.querySelectorAll(selector)]
+            .filter((node) => {
+                const style = getComputedStyle(node);
+                const rect = node.getBoundingClientRect();
+                return style.display !== 'none' && style.visibility !== 'hidden'
+                    && rect.width > 0 && rect.height > 0
+                    && rect.right > 0 && rect.left < innerWidth
+                    && rect.bottom > 0 && rect.top < innerHeight;
+            })
+            .filter((node) => {
+                const rect = node.getBoundingClientRect();
+                const x = Math.min(innerWidth - 1, Math.max(0, rect.left + rect.width / 2));
+                const y = Math.min(innerHeight - 1,
+                    Math.max(0, rect.top + Math.min(rect.height / 2, 24)));
+                const hit = document.elementFromPoint(x, y);
+                const label = node.closest('label');
+                return !hit || !(hit === node
+                    || node.contains(hit)
+                    || hit.getRootNode()?.host === node
+                    || label?.contains(hit));
+            })
+            .map((node) => node.id || node.localName);
+    });
+    assert.deepEqual(failures, [], 'visible enabled controls must be hit-testable');
+}
+
+test('manager mode calls the official runtime, saves configuration and retries read failures', async (t) => {
+    const browser = await launchBrowser();
+    t.after(() => browser.close());
+
+    const state = await newPage(browser);
+    t.after(() => state.context.close());
+    await state.page.goto(entryUrl());
+    await waitReady(state.page);
+
+    assert.equal(await state.page.evaluate(() => typeof window.YukariRuntime?.load), 'function');
+    assert.equal(await state.page.evaluate(() => window.YukariRuntime.preview), false);
+    assert.equal(await state.page.getAttribute('html', 'lang'), 'zh-CN');
+    assert.match(await state.page.locator('#hero-state').textContent(), /enabled|启用/i);
+    assert.match(await state.page.locator('#hero-version').textContent(), /2\.0\.0/);
+    assert.match(await state.page.locator('#hero-targets').textContent(), /2/);
+
+    const bridge = await state.page.evaluate(() => ({
+        commands: __managerState.calls.map((call) => call.command),
+        options: __managerState.calls.map((call) => call.options),
+        packageRequests: __managerState.packageRequests,
+    }));
+    assert.ok(bridge.commands.some((command) => /webui\.sh\s+info/.test(command)));
+    assert.ok(bridge.commands.some((command) => /webui\.sh\s+targets/.test(command)));
+    assert.ok(bridge.commands.some((command) => /webui\.sh\s+apps/.test(command)));
+    assert.ok(bridge.options.every((options) => options && typeof options === 'object'));
+    assert.ok(bridge.packageRequests.some((request) => request.includes('com.example.alpha')));
+
+    await state.page.locator('#language-toggle').click();
+    assert.equal(await state.page.getAttribute('html', 'lang'), 'en');
+
+    await state.page.locator('#theme-toggle').click();
+    assert.equal(await state.page.getAttribute('html', 'data-dark'), 'false');
+
+    await openView(state.page, 'apps');
+    await state.page.locator('.app-check[data-pkg="com.example.beta"]').click();
+    await state.page.waitForFunction(() => __managerState.saves.length > 0);
+    const save = await state.page.evaluate(() => __managerState.saves.at(-1));
+    assert.deepEqual(
+        {
+            enabled: save.enabled,
+            hide_features: save.hide_features,
+            hide_resources: save.hide_resources,
+        },
+        { enabled: true, hide_features: true, hide_resources: false },
+    );
+    assert.deepEqual(
+        [...save.targets].sort(),
+        ['com.example.alpha', 'com.example.beta', 'com.removed.app:worker'].sort(),
+    );
+
+    await state.page.evaluate(() => {
+        __managerState.failNext.info = { errno: 1, stderr: 'read denied' };
+    });
+    await state.page.locator('#refresh').click();
+    await state.page.waitForFunction(() => !document.querySelector('#load-error').hidden);
+    assert.match(await state.page.locator('#error-message').textContent(), /read denied/i);
+
+    const failedSaveCount = await state.page.evaluate(() => __managerState.saves.length);
+    await openView(state.page, 'module');
+    assert.equal(await state.page.locator('#toggle-enabled').evaluate((node) => Boolean(node.disabled)), true);
+    assert.equal(await state.page.locator('#add-manual').evaluate((node) => Boolean(node.disabled)), true);
+    await state.page.locator('#toggle-enabled').click({ force: true });
+    await state.page.waitForTimeout(300);
+    assert.equal(await state.page.evaluate(() => __managerState.saves.length), failedSaveCount);
+
+    await state.page.locator('#retry').click();
+    await waitReady(state.page);
+
+    assert.deepEqual(state.remoteRequests, []);
+    assert.deepEqual(state.pageErrors, []);
+    assert.deepEqual(state.consoleErrors, []);
+});
+
+test('manager loading exposes a blocked loading state and a left-side row label toggles exactly once', async (t) => {
+    const browser = await launchBrowser();
+    t.after(() => browser.close());
+
+    const state = await newPage(browser, { holdLoad: true });
+    t.after(() => state.context.close());
+    await state.page.goto(entryUrl(), { waitUntil: 'commit' });
+    await state.page.waitForFunction(() => window.YukariRuntime && !document.querySelector('#loading').hidden);
+    assert.equal(await state.page.locator('#load-error').isVisible(), false);
+    assert.equal(await state.page.locator('#toggle-enabled').evaluate((node) => Boolean(node.disabled)), true);
+    assert.equal(await state.page.locator('#add-manual').evaluate((node) => Boolean(node.disabled)), true);
+
+    await state.page.evaluate(() => window.__releaseManagerLoad());
+    await waitReady(state.page);
+
+    await openView(state.page, 'settings');
+    const before = await state.page.locator('#toggle-features').evaluate((node) => node.checked);
+    const text = state.page.locator('label.setting-row[for="toggle-features"] .row-title');
+    await text.click();
+    await state.page.waitForTimeout(300);
+    assert.equal(await state.page.locator('#toggle-features').evaluate((node) => node.checked), !before);
+    const saves = await state.page.evaluate(() => __managerState.saves.slice());
+    assert.equal(saves.length, 1);
+    assert.equal(saves[0].hide_features, !before);
+    assert.deepEqual(state.pageErrors, []);
+    assert.deepEqual(state.consoleErrors, []);
+});
+
+test('search, filters, bulk undo, manual rules, logs and dangerous confirmations work', async (t) => {
+    const browser = await launchBrowser();
+    t.after(() => browser.close());
+
+    const state = await newPage(browser);
+    t.after(() => state.context.close());
+    await state.page.goto(entryUrl());
+    await waitReady(state.page);
+    await openView(state.page, 'apps');
+
+    assert.equal(await state.page.locator('#clear-search').isVisible(), false);
+
+    await fillTextField(state.page, '#search', 'beta');
+    assert.equal(await state.page.locator('#clear-search').isVisible(), true);
+    assert.equal(await state.page.locator('.app-row:visible').count(), 1);
+    assert.match(await state.page.locator('.app-row:visible').textContent(), /Beta/);
+
+    await state.page.locator('[data-filter="selected"]').click();
+    assert.equal(await state.page.locator('.app-row:visible').count(), 0);
+    await state.page.locator('[data-filter="all"]').click();
+
+    await clickDropdownItem(state.page, '#bulk-menu', '#select-all');
+    await state.page.waitForFunction(() => !document.querySelector('#snackbar-action').hidden);
+    assert.equal(
+        await state.page.locator('.app-check[data-pkg="com.example.beta"]')
+            .evaluate((node) => node.checked),
+        true,
+    );
+    await state.page.locator('#snackbar-action').click();
+    assert.equal(
+        await state.page.locator('.app-check[data-pkg="com.example.beta"]')
+            .evaluate((node) => node.checked),
+        false,
+    );
+    await state.page.waitForFunction(() =>
+        document.querySelector('#save-state')?.dataset.message === 'saved');
+
+    await state.page.locator('#clear-search').click();
+    assert.equal(await state.page.locator('#clear-search').isVisible(), false);
+    await state.page.locator('#add-manual').click();
+    await fillTextField(state.page, '#manual-input', 'invalid target');
+    const savesBeforeInvalid = await state.page.evaluate(() => __managerState.saves.length);
+    await state.page.locator('#manual-confirm').click();
+    assert.equal(await state.page.locator('#manual-error').isVisible(), true);
+    assert.equal(await state.page.evaluate(() => __managerState.saves.length), savesBeforeInvalid);
+
+    await fillTextField(state.page, '#manual-input', 'com.manual.example:worker');
+    await state.page.locator('#manual-confirm').click();
+    await state.page.waitForFunction(() =>
+        __managerState.saves.some((save) =>
+            save.targets?.includes('com.manual.example:worker')));
+
+    await openView(state.page, 'settings');
+    await state.page.locator('#open-logs').click();
+    await state.page.waitForFunction(() =>
+        document.querySelector('#logs').textContent.includes('Yukari'));
+    assert.match(await state.page.locator('#logs').textContent(), /sample error/);
+
+    await state.page.evaluate(() => {
+        __managerState.failNext.logs = { errno: 1, stderr: 'log denied' };
+    });
+    await state.page.locator('#refresh-logs').click();
+    await state.page.waitForFunction(() =>
+        document.querySelector('#logs').textContent.toLowerCase().includes('denied'));
+    assert.match(await state.page.locator('#logs').textContent(), /denied/i);
+
+    await state.page.locator('#logs-dialog [data-close]').click();
+    await state.page.locator('#action-force-stop').click();
+    assert.equal(await state.page.locator('#confirm-dialog').evaluate((node) => node.open), true);
+    await state.page.locator('#confirm-ok').click();
+    await state.page.waitForFunction(() =>
+        __managerState.calls.some((call) =>
+            /webui\.sh\s+force-stop/.test(call.command)));
+    const forceStopCalls = await state.page.evaluate(() =>
+        __managerState.calls.filter((call) => /webui\.sh\s+force-stop/.test(call.command)));
+    assert.deepEqual(forceStopCalls.map((call) => call.command), [
+        'sh /data/adb/modules/Yukari/webui.sh force-stop -- com.example.alpha com.removed.app',
+    ]);
+
+    await state.page.locator('#action-reset').click();
+    assert.equal(await state.page.locator('#confirm-dialog').evaluate((node) => node.open), true);
+    await state.page.locator('#confirm-cancel').click();
+
+    assert.deepEqual(state.remoteRequests, []);
+    assert.deepEqual(state.pageErrors, []);
+    assert.deepEqual(state.consoleErrors, []);
+});
+
+test('file preview needs ?preview=1 and bridge-less file mode is read-only', async (t) => {
+    const browser = await launchBrowser();
+    t.after(() => browser.close());
+
+    const preview = await newPage(browser, { manager: false });
+    t.after(() => preview.context.close());
+    await preview.page.goto(entryUrl('?preview=1'));
+    await preview.page.waitForFunction(() => window.YukariRuntime?.preview === true);
+    await preview.page.waitForFunction(() => document.querySelector('#loading').hidden);
+
+    assert.equal(await preview.page.evaluate(() => document.getElementById('preview-badge')?.hidden === false), true);
+    assert.equal(await preview.page.locator('#load-error').isVisible(), false);
+    assert.equal(await preview.page.locator('#toggle-enabled').isDisabled(), false);
+    await openView(preview.page, 'apps');
+    assert.ok(Number(await preview.page.locator('#count-all').textContent()) > 0);
+    const before = await preview.page.locator('#count-selected').textContent();
+    await preview.page.locator('.app-check').first().click();
+    await preview.page.waitForTimeout(350);
+    assert.notEqual(await preview.page.locator('#count-selected').textContent(), before);
+    assert.deepEqual(preview.remoteRequests, []);
+    assert.deepEqual(preview.pageErrors, []);
+
+    const blocked = await newPage(browser, { manager: false });
+    t.after(() => blocked.context.close());
+    await blocked.page.goto(entryUrl());
+    await blocked.page.waitForFunction(() => !document.querySelector('#load-error').hidden);
+
+    assert.equal(await blocked.page.evaluate(() => window.YukariRuntime?.preview), false);
+    assert.equal(await blocked.page.locator('#toggle-enabled').evaluate((node) => Boolean(node.disabled)), true);
+    assert.equal(await blocked.page.locator('#add-manual').evaluate((node) => Boolean(node.disabled)), true);
+    assert.equal(await blocked.page.locator('#select-all').evaluate((node) => Boolean(node.disabled)), true);
+    assert.equal(await blocked.page.locator('#clear-all').evaluate((node) => Boolean(node.disabled)), true);
+    assert.deepEqual(blocked.remoteRequests, []);
+    assert.deepEqual(blocked.pageErrors, []);
+});
+
+test('dark responsive layouts stay offline, overflow-free, clickable and render SVG icons', async (t) => {
+    const browser = await launchBrowser();
+    t.after(() => browser.close());
+
+    for (const width of [320, 360, 393, 600, 840, 1200]) {
+        await t.test(width + 'px', async () => {
+            const state = await newPage(browser, { colorScheme: 'dark' });
+            await state.page.setViewportSize({ width, height: width <= 393 ? 780 : 900 });
+            await state.page.goto(entryUrl());
+            await waitReady(state.page);
+
+            assert.equal(await state.page.getAttribute('html', 'data-dark'), 'true');
+            await assertNoHorizontalOverflow(state.page, width);
+            await assertSvgIcons(state.page);
+            await assertClickable(state.page);
+            assert.equal(await state.page.locator('.status-banner').count(), 0);
+            assert.equal(await state.page.locator('#bottom-nav').isVisible(), true);
+            assert.equal(await state.page.locator('#view-module').isVisible(), true);
+            await openView(state.page, 'apps');
+            assert.equal(await state.page.locator('#view-apps').isVisible(), true);
+            await openView(state.page, 'settings');
+            assert.equal(await state.page.locator('#view-settings').isVisible(), true);
+            await openView(state.page, 'module');
+            assert.equal(await state.page.locator('#view-module').isVisible(), true);
+
+            await state.page.locator('#language-toggle').click();
+            await assertNoHorizontalOverflow(state.page, width);
+            await state.page.locator('#theme-toggle').click();
+            await assertNoHorizontalOverflow(state.page, width);
+
+            assert.deepEqual(state.remoteRequests, []);
+            assert.deepEqual(state.pageErrors, []);
+            assert.deepEqual(state.consoleErrors, []);
+            await state.context.close();
+        });
+    }
 });

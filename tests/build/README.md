@@ -1,23 +1,19 @@
 # Build infrastructure regression tests
 
-Run `bash tests/build/run.sh` on Linux/WSL with Bash, Git, Python 3.9+, a C++20
-compiler, binutils and Node.js 18+. The tests use isolated temporary projects and clean them
-on exit. They do not download an SDK or Gradle distribution and do not accept
-real SDK licenses.
+From the repository root, run `bash tests/build/run.sh` on Linux/WSL with Bash,
+Git, Python 3.9+, a C++20 compiler and binutils. The WebUI Node tests require
+Node.js 20+ locally. Use Node.js 24 LTS to match CI. The shell fixtures use
+temporary projects and remove them on exit. SDK and Gradle operations use fixtures.
 
-- SDK fixtures check explicit package selection, roots containing spaces,
-  version attributes, installation errors, metadata, missing/corrupt packages,
-  license SIGPIPE handling and GitHub environment output.
-- Package fixtures check library selection, ZIP paths and CRC, module metadata,
-  atomic output replacement and preserving the original file after failure.
-  Their host ELF has only the machine header changed to exercise validation;
-  this fixture does not prove Android ABI compatibility.
+- SDK fixtures check package selection, roots containing spaces, version attributes,
+  package metadata, missing or corrupt tools, installation errors, SDK license
+  handling and GitHub environment output.
+- The packager and ZIP verifier share `scripts/package-files.txt`. The ZIP test
+  independently asserts the exact set of entries. It also checks library selection,
+  paths, CRC, metadata and atomic output replacement. Packaging requires no npm.
+  The ELF fixture uses a host library with a modified machine header. Android ABI
+  validation uses the SDK/NDK build via `bash scripts/build.sh android`.
 - Coordinator fixtures check phase order, failure propagation, checkout SHA
-  validation, JDK selection and staged CI versions without changing source metadata.
-- WebUI tests use the native string-based `ksu.exec` callback signature and check
-  loading, command errors, timeouts, callback cleanup and retry after failure.
-  App display checks cover localized labels, current-user metadata, native icon
-  URLs, icon fallback, name/package search and distinct package/process rules.
+  validation, JDK selection and CI version overrides in the staging copy.
 
-Real Android validation requires the SDK/NDK path in `scripts/build.sh android`;
-host fixture results do not imply that Gradle, the NDK or a device passed.
+For WebUI-specific checks, see the [WebUI test guide](../webui/README.md).

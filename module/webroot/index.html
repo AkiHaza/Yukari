@@ -1,235 +1,211 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="auto">
+<html lang="en" data-theme="auto">
 <head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<meta name="color-scheme" content="light dark" />
-<meta name="theme-color" content="#fdf8fe" media="(prefers-color-scheme: light)" />
-<meta name="theme-color" content="#0f0d12" media="(prefers-color-scheme: dark)" />
-<title>Yukari</title>
-<link rel="stylesheet" href="assets/style.css" />
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="theme-color" content="#f8f4fb" />
+  <title>Yukari</title>
+  <link rel="stylesheet" href="assets/runtime.css" />
+  <link rel="stylesheet" href="assets/style.css" />
 </head>
 <body>
+  <div class="app-shell">
+    <mdui-top-app-bar class="topbar" aria-label="Yukari">
+      <span class="brand-mark" aria-hidden="true">
+        <mdui-icon-local-florist--rounded></mdui-icon-local-florist--rounded>
+      </span>
+      <span class="brand-name">Yukari</span>
+      <span class="preview-badge" id="preview-badge" data-i18n="preview" hidden>Preview</span>
+      <span class="topbar-spacer"></span>
+      <span class="save-state" id="save-state" role="status" aria-live="polite" hidden></span>
+      <mdui-button-icon id="refresh" data-aria-label="refresh" aria-label="Refresh"><mdui-icon-refresh--rounded></mdui-icon-refresh--rounded></mdui-button-icon>
+      <mdui-button-icon id="language-toggle" data-aria-label="language" aria-label="Language"><mdui-icon-translate--rounded></mdui-icon-translate--rounded></mdui-button-icon>
+      <mdui-button-icon id="theme-toggle" data-aria-label="theme" aria-label="Theme"><span id="theme-icon" class="theme-icon" aria-hidden="true"></span></mdui-button-icon>
+    </mdui-top-app-bar>
 
-<svg width="0" height="0" aria-hidden="true" style="position:absolute">
-  <defs>
-    <path id="sakura-petal" d="M0 2C-10 -14 -29 -30 -11 -46Q-8 -49 -6 -46L0 -38L6 -46Q8 -49 11 -46C29 -30 10 -14 0 2Z"/>
-    <g id="sakura-stamen">
-      <path d="M0 0V-16" stroke="currentColor" stroke-width="2.5"/>
-      <circle cy="-16" r="3.2"/>
-    </g>
-  </defs>
-  <g id="sakura-flower" transform="rotate(12)">
-    <use href="#sakura-petal"/>
-    <use href="#sakura-petal" transform="rotate(72)"/>
-    <use href="#sakura-petal" transform="rotate(144)"/>
-    <use href="#sakura-petal" transform="rotate(216)"/>
-    <use href="#sakura-petal" transform="rotate(288)"/>
-    <g fill="currentColor">
-      <use href="#sakura-stamen"/>
-      <use href="#sakura-stamen" transform="rotate(72)"/>
-      <use href="#sakura-stamen" transform="rotate(144)"/>
-      <use href="#sakura-stamen" transform="rotate(216)"/>
-      <use href="#sakura-stamen" transform="rotate(288)"/>
-      <circle r="5"/>
-    </g>
-  </g>
-</svg>
+    <main class="page" id="main">
+      <div id="loading" class="load-state" hidden><mdui-linear-progress aria-label="Loading"></mdui-linear-progress></div>
+      <section id="load-error" class="error-state" role="alert" hidden>
+        <mdui-icon-info--rounded aria-hidden="true"></mdui-icon-info--rounded><span id="error-message"></span><mdui-button id="retry" variant="text" data-i18n="retry">Retry</mdui-button>
+      </section>
 
-<div class="app">
-  <header class="appbar" id="appbar">
-    <div class="searchfield" id="app-search" role="search" hidden>
-      <span class="icon" aria-hidden="true">search</span>
-      <input id="search" type="search" aria-controls="app-list" inputmode="search" autocomplete="off" spellcheck="false"
-             placeholder="搜索应用名或包名" aria-label="搜索应用名或包名"/>
-      <button class="icon-btn" id="search-clear" type="button" aria-label="关闭搜索">
-        <span class="icon" aria-hidden="true">close</span>
-      </button>
-    </div>
-    <div class="appbar__leading">
-      <span class="appbar__title">Yukari</span>
-      <span class="appbar__badge" id="version-badge" hidden></span>
-    </div>
-    <div class="appbar__actions">
-      <span class="save-state" id="save-state" aria-live="polite"></span>
-      <button class="icon-btn" id="search-open" type="button" aria-label="搜索应用" aria-keyshortcuts="Control+f Meta+f"
-              aria-controls="app-search" aria-expanded="false" disabled>
-        <span class="icon" aria-hidden="true">search</span>
-      </button>
-      <button class="icon-btn" id="theme-toggle" type="button" aria-label="切换主题">
-        <span class="icon" aria-hidden="true">dark_mode</span>
-      </button>
-      <button class="icon-btn" id="refresh" type="button" aria-label="刷新模块状态">
-        <span class="icon" aria-hidden="true">refresh</span>
-      </button>
-    </div>
-  </header>
+      <section class="page-view is-active" id="view-module" data-page-view="module" aria-labelledby="module-title">
+        <div class="view-heading">
+          <h1 id="module-title" data-i18n="moduleControl">Module control</h1>
+          <p data-i18n="moduleControlHelp">Manage Yukari and review its current state.</p>
+        </div>
+        <mdui-list class="module-list">
+          <mdui-list-item rounded nonclickable>
+            <mdui-icon-power-settings-new--rounded slot="icon" aria-hidden="true"></mdui-icon-power-settings-new--rounded>
+            <span id="hero-state" data-i18n="loading">Loading…</span>
+            <span slot="description" data-i18n="moduleToggleHelp">Turn Yukari filtering on or off.</span>
+            <mdui-switch id="toggle-enabled" slot="end-icon" data-aria-label="master" aria-label="Module enabled"></mdui-switch>
+          </mdui-list-item>
+          <mdui-list-item nonclickable>
+            <mdui-icon-info--rounded slot="icon" aria-hidden="true"></mdui-icon-info--rounded>
+            <span data-i18n="moduleVersion">Version</span><span id="hero-version" slot="description">—</span>
+          </mdui-list-item>
+          <mdui-list-item nonclickable>
+            <mdui-icon-apps--rounded slot="icon" aria-hidden="true"></mdui-icon-apps--rounded>
+            <span data-i18n="selectedTargets">Selected targets</span><span id="hero-targets" slot="description">—</span>
+          </mdui-list-item>
+        </mdui-list>
+      </section>
 
-  <main class="views" id="views">
-    <!-- 应用 -->
-    <section class="view is-active" id="view-apps" role="tabpanel" tabindex="0" aria-labelledby="tab-apps">
-      <section class="hero" id="status-panel" aria-label="运行状态">
-        <div class="status-head">
-          <div>
-            <div class="kicker"><span class="icon" aria-hidden="true">monitor_heart</span>运行状态</div>
-            <h1 id="hero-state" aria-live="polite">读取中</h1>
+      <section class="page-view" id="view-apps" data-page-view="apps" aria-labelledby="apps-title" hidden>
+        <div class="view-heading view-heading-inline">
+          <div><h1 id="apps-title" data-i18n="apps">Target apps</h1><p data-i18n="appsHelp">Choose which apps Yukari should filter.</p></div>
+          <mdui-button id="add-manual" variant="tonal"><mdui-icon-add--rounded slot="icon" aria-hidden="true"></mdui-icon-add--rounded><span data-i18n="add">Add</span></mdui-button>
+        </div>
+        <div class="apps-surface">
+          <mdui-text-field id="search" class="app-search" variant="outlined" data-placeholder="search" placeholder="Search apps or packages" data-aria-label="search" aria-label="Search apps or packages">
+            <mdui-icon-search--rounded slot="icon" aria-hidden="true"></mdui-icon-search--rounded>
+            <mdui-button-icon id="clear-search" slot="end-icon" data-aria-label="clearSearch" aria-label="Clear search"><mdui-icon-close--rounded></mdui-icon-close--rounded></mdui-button-icon>
+          </mdui-text-field>
+          <div class="apps-toolbar">
+            <div class="filter-group" role="group" data-aria-label="filtering" aria-label="Filtering">
+              <mdui-button class="filter is-active" data-filter="all" variant="tonal" aria-pressed="true"><span data-i18n="all">All</span><span class="filter-count" id="count-all">0</span></mdui-button>
+              <mdui-button class="filter" data-filter="selected" variant="text" aria-pressed="false"><span data-i18n="selected">Selected</span><span class="filter-count" id="count-selected">0</span></mdui-button>
+              <mdui-button class="filter" data-filter="stale" variant="text" aria-pressed="false"><span data-i18n="stale">Stale</span><span class="filter-count" id="count-stale">0</span></mdui-button>
+            </div>
+            <mdui-dropdown id="bulk-menu" placement="bottom-end">
+              <mdui-button-icon slot="trigger" data-aria-label="bulk" aria-label="Bulk actions"><mdui-icon-more-vert--rounded></mdui-icon-more-vert--rounded></mdui-button-icon>
+              <mdui-menu>
+                <mdui-menu-item id="select-all"><mdui-icon-select-all--rounded slot="icon" aria-hidden="true"></mdui-icon-select-all--rounded><span data-i18n="selectAll">Select all</span></mdui-menu-item>
+                <mdui-menu-item id="clear-all"><mdui-icon-deselect--rounded slot="icon" aria-hidden="true"></mdui-icon-deselect--rounded><span data-i18n="clearAll">Clear all</span></mdui-menu-item>
+              </mdui-menu>
+            </mdui-dropdown>
           </div>
-          <svg class="sakura" viewBox="-50 -50 100 100" aria-hidden="true" focusable="false"><use href="#sakura-flower"/></svg>
-        </div>
-        <div class="hero__stats">
-          <div class="stat"><strong id="stat-targets">—</strong>已选规则</div>
-          <div class="stat"><strong id="stat-apps">—</strong>已安装</div>
-          <div class="stat"><strong id="stat-channels">—</strong>启用通道</div>
+          <div class="app-list-wrap"><div id="app-list" class="app-list" data-aria-label="apps" aria-label="Target apps"></div><div id="app-empty" class="app-empty" hidden>No apps found.</div></div>
         </div>
       </section>
 
-      <div class="section-head">
-        <h2 id="app-heading" aria-live="polite">应用选择</h2>
-        <button class="btn btn--filled" id="add-manual" type="button">
-          <span class="icon" aria-hidden="true">add</span>手动添加
-        </button>
-      </div>
-      <div class="toolbar">
-        <div class="connected" role="group" aria-label="筛选应用">
-          <button class="filter is-selected" type="button" aria-pressed="true" data-filter="all">全部<span id="count-all">0</span></button>
-          <button class="filter" type="button" aria-pressed="false" data-filter="selected">已选<span id="count-selected">0</span></button>
-          <button class="filter" type="button" aria-pressed="false" data-filter="stale">失效规则<span id="count-stale">0</span></button>
+      <section class="page-view" id="view-settings" data-page-view="settings" aria-labelledby="settings-title" hidden>
+        <div class="view-heading"><h1 id="settings-title" data-i18n="settings">Settings</h1><p data-i18n="settingsHelp">Fine-tune filtering and module tools.</p></div>
+        <div class="settings-stack">
+          <section class="settings-section filtering-section" aria-labelledby="filtering-title">
+            <h2 class="section-label" id="filtering-title" data-i18n="filtering">Filtering</h2>
+            <div class="surface-list">
+              <label class="setting-row" for="toggle-features"><span class="row-icon tone-violet" aria-hidden="true"><mdui-icon-visibility-off--rounded></mdui-icon-visibility-off--rounded></span><span class="row-copy"><span class="row-title" id="toggle-features-label" data-i18n="hideFeatures">Hide ROM features</span><span class="row-support" data-i18n="featuresHelp">Hide matched feature declarations from target apps.</span></span><mdui-switch id="toggle-features" aria-labelledby="toggle-features-label"></mdui-switch></label>
+              <label class="setting-row" for="toggle-resources"><span class="row-icon tone-pink" aria-hidden="true"><mdui-icon-image-not-supported--rounded></mdui-icon-image-not-supported--rounded></span><span class="row-copy"><span class="row-title" id="toggle-resources-label" data-i18n="hideResources">Hide resources</span><span class="row-support" data-i18n="resourcesHelp">Filter matched resources exposed to target apps.</span></span><mdui-switch id="toggle-resources" aria-labelledby="toggle-resources-label"></mdui-switch></label>
+            </div>
+          </section>
+          <section class="settings-section tools-section" aria-labelledby="tools-title">
+            <h2 class="section-label" id="tools-title" data-i18n="tools">Tools</h2>
+            <div class="surface-list tool-list">
+              <button class="tool-row" id="open-logs" type="button"><span class="row-icon tone-blue" aria-hidden="true"><mdui-icon-receipt-long--rounded></mdui-icon-receipt-long--rounded></span><span class="row-copy"><span class="row-title" data-i18n="logs">Activity logs</span></span><mdui-icon-chevron-right--rounded class="row-arrow" aria-hidden="true"></mdui-icon-chevron-right--rounded></button>
+              <button class="tool-row" id="action-force-stop" type="button"><span class="row-icon tone-orange" aria-hidden="true"><mdui-icon-stop-circle--rounded></mdui-icon-stop-circle--rounded></span><span class="row-copy"><span class="row-title" data-i18n="forceStop">Force stop targets</span></span><mdui-icon-chevron-right--rounded class="row-arrow" aria-hidden="true"></mdui-icon-chevron-right--rounded></button>
+              <button class="tool-row" id="action-reset" type="button"><span class="row-icon tone-red" aria-hidden="true"><mdui-icon-restart-alt--rounded></mdui-icon-restart-alt--rounded></span><span class="row-copy"><span class="row-title" data-i18n="reset">Reset to defaults</span></span><mdui-icon-chevron-right--rounded class="row-arrow" aria-hidden="true"></mdui-icon-chevron-right--rounded></button>
+              <button class="tool-row" id="open-about" type="button"><span class="row-icon tone-violet" aria-hidden="true"><mdui-icon-info--rounded></mdui-icon-info--rounded></span><span class="row-copy"><span class="row-title" data-i18n="about">About Yukari</span></span><mdui-icon-chevron-right--rounded class="row-arrow" aria-hidden="true"></mdui-icon-chevron-right--rounded></button>
+            </div>
+          </section>
         </div>
-        <div class="bulk" role="group" aria-label="批量操作">
-          <button id="select-all" type="button" title="选中当前列表中的所有应用">
-            <span class="icon" aria-hidden="true">check_box</span>全选
-          </button>
-          <button id="deselect-all" type="button" title="取消当前列表中的选择">
-            <span class="icon" aria-hidden="true">check_box_outline_blank</span>全不选
-          </button>
-          <button id="clear-all" type="button" title="清空全部规则，包括筛选外的规则">
-            <span class="icon" aria-hidden="true">delete</span>清空
-          </button>
-        </div>
-      </div>
-      <ul class="list" id="app-list" aria-label="应用列表"></ul>
-      <div class="empty" id="app-empty" hidden>
-        <span class="icon" aria-hidden="true">apps</span>
-        <h3 class="empty__title"></h3>
-        <p class="empty__body"></p>
-        <button type="button" id="retry" class="btn btn--text" hidden>重新连接</button>
-      </div>
-      <div class="progress" id="app-skeleton" role="progressbar" aria-label="正在读取应用"></div>
-    </section>
-
-    <section class="view" id="view-settings" role="tabpanel" tabindex="0" aria-labelledby="tab-settings">
-      <h1 class="page-title">功能开关</h1>
-      <div class="group">
-        <label class="switch-row">
-          <span class="icon" aria-hidden="true">shield</span>
-          <span>启用屏蔽<small>对已选应用隐藏 ROM 服务</small></span>
-          <input class="switch" type="checkbox" role="switch" id="toggle-enabled"/>
-        </label>
-        <label class="switch-row">
-          <span class="icon" aria-hidden="true">tune</span>
-          <span>隐藏 ROM 特性<small>过滤 Lineage 特性查询与枚举</small></span>
-          <input class="switch" type="checkbox" role="switch" id="toggle-features"/>
-        </label>
-        <label class="switch-row">
-          <span class="icon" aria-hidden="true">apps</span>
-          <span>隐藏资源包<small>过滤 Lineage 资源名、ID 和值</small></span>
-          <input class="switch" type="checkbox" role="switch" id="toggle-resources"/>
-        </label>
-      </div>
-      <div class="section-head">
-        <h2>运行日志</h2>
-        <div class="actions">
-          <button class="icon-btn" id="copy-logs" type="button" aria-label="复制日志" disabled><span class="icon" aria-hidden="true">content_copy</span></button>
-          <button class="icon-btn" id="refresh-logs" type="button" aria-label="刷新日志" disabled><span class="icon" aria-hidden="true">refresh</span></button>
-        </div>
-      </div>
-      <div class="console">
-        <div class="console__header"><span>Logcat · Yukari</span><span id="log-state" role="status"></span></div>
-        <pre id="logs" tabindex="0" aria-label="Yukari 日志"></pre>
-      </div>
-      <h2>配置管理</h2>
-      <div class="group">
-        <div class="row">
-          <span class="icon" aria-hidden="true">description</span>
-          <span>配置文件<small id="config-path">/data/adb/modules/Yukari/config.json</small></span>
-          <button class="icon-btn" id="copy-path" type="button" aria-label="复制配置路径"><span class="icon" aria-hidden="true">content_copy</span></button>
-        </div>
-        <button class="row" id="action-force-stop" type="button">
-          <span class="icon" aria-hidden="true">power_settings_new</span>
-          <span>强制停止目标应用<small>配置自动保存，应用重新启动后生效</small></span>
-        </button>
-        <button class="row" id="action-reset" type="button">
-          <span class="icon" aria-hidden="true">restart_alt</span>
-          <span>恢复默认配置<small>开启全部通道并清空所有规则</small></span>
-        </button>
-      </div>
-    </section>
-
-    <section class="view" id="view-about" role="tabpanel" tabindex="0" aria-labelledby="tab-about">
-      <section class="hero about">
-        <svg class="sakura" viewBox="-50 -50 100 100" aria-hidden="true" focusable="false"><use href="#sakura-flower"/></svg>
-        <div class="kicker">Zygisk 模块</div>
-        <h1>Yukari</h1>
-        <p id="about-version"></p>
-        <p id="about-author">作者 秋山薰</p>
       </section>
-      <h2>模块简介</h2>
-      <p class="intro">仅向已选应用隐藏自定义 ROM 的服务、特性和资源，不停用或注销系统服务。</p>
-      <a class="row github" href="https://github.com/AkiHaza/Yukari" target="_blank" rel="noopener noreferrer">
-        <svg class="github-mark" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M12 1a11 11 0 0 0-3.48 21.44c.56.1.75-.24.75-.54v-2.12c-3.06.66-3.7-1.3-3.7-1.3-.5-1.27-1.22-1.61-1.22-1.61-1-.69.08-.67.08-.67 1.11.08 1.69 1.14 1.69 1.14.98 1.68 2.57 1.2 3.2.92.1-.71.39-1.2.7-1.48-2.44-.28-5.01-1.22-5.01-5.44 0-1.2.43-2.19 1.13-2.96-.11-.28-.49-1.4.11-2.92 0 0 .93-.3 3.03 1.13a10.45 10.45 0 0 1 5.52 0c2.1-1.43 3.03-1.13 3.03-1.13.6 1.52.22 2.64.11 2.92.7.77 1.13 1.76 1.13 2.96 0 4.23-2.58 5.16-5.03 5.43.4.34.75 1.01.75 2.04v3.09c0 .3.2.65.76.54A11 11 0 0 0 12 1Z"/></svg>
-        <span>GitHub 项目主页<small>AkiHaza / Yukari</small></span>
-        <span class="icon" aria-hidden="true">open_in_new</span>
-      </a>
-      <h2>匹配关键词</h2>
-      <div class="keyword-list" id="keywords"></div>
-      <p class="note">内置服务关键词，匹配时不区分英文字母大小写。</p>
-      <details>
-        <summary>工作方式</summary>
-        <p>服务过滤会清理 ServiceManager 缓存中命中的条目，并过滤 Binder 请求和回复中的服务名。</p>
-        <p>特性与资源可分别开关。系统接口或资源映射不可用时，对应信息仍保持可见。</p>
-      </details>
-    </section>
-  </main>
+    </main>
+  </div>
 
-  <nav class="navbar" id="navbar" role="tablist" aria-label="主导航">
-    <button class="navbar__item is-selected" type="button" role="tab" aria-selected="true" id="tab-apps" aria-controls="view-apps" data-view="apps">
-      <span class="navbar__indicator"><span class="icon" aria-hidden="true">home</span></span>
-      <span class="navbar__label">首页</span>
-    </button>
-    <button class="navbar__item" type="button" role="tab" aria-selected="false" id="tab-settings" aria-controls="view-settings" data-view="settings">
-      <span class="navbar__indicator"><span class="icon" aria-hidden="true">tune</span></span>
-      <span class="navbar__label">功能</span>
-    </button>
-    <button class="navbar__item" type="button" role="tab" aria-selected="false" id="tab-about" aria-controls="view-about" data-view="about">
-      <span class="navbar__indicator"><span class="icon" aria-hidden="true">info</span></span>
-      <span class="navbar__label">关于</span>
-    </button>
-  </nav>
-</div>
+  <mdui-navigation-bar id="bottom-nav" value="module" label-visibility="labeled" aria-label="Primary navigation">
+    <mdui-navigation-bar-item value="module"><mdui-icon-power-settings-new--rounded slot="icon" aria-hidden="true"></mdui-icon-power-settings-new--rounded><mdui-icon-power-settings-new--rounded slot="active-icon" aria-hidden="true"></mdui-icon-power-settings-new--rounded><span data-i18n="moduleNav">Module</span></mdui-navigation-bar-item>
+    <mdui-navigation-bar-item value="apps"><mdui-icon-apps--rounded slot="icon" aria-hidden="true"></mdui-icon-apps--rounded><mdui-icon-apps--rounded slot="active-icon" aria-hidden="true"></mdui-icon-apps--rounded><span data-i18n="appsNav">Apps</span></mdui-navigation-bar-item>
+    <mdui-navigation-bar-item value="settings"><mdui-icon-settings--rounded slot="icon" aria-hidden="true"></mdui-icon-settings--rounded><mdui-icon-settings--rounded slot="active-icon" aria-hidden="true"></mdui-icon-settings--rounded><span data-i18n="settings">Settings</span></mdui-navigation-bar-item>
+  </mdui-navigation-bar>
 
-<div class="snackbar" id="snackbar" role="status" aria-live="polite" hidden>
-  <span class="snackbar__text" id="snackbar-text"></span>
-  <button class="snackbar__action btn" id="snackbar-action" type="button" hidden>撤销</button>
-</div>
-
-<dialog class="sheet" id="manual-sheet" aria-labelledby="manual-title">
-  <form method="dialog" class="sheet__inner" id="manual-form">
-    <span id="sheet-handle" class="sheet__handle" aria-hidden="true"></span>
-    <h3 class="sheet__title" id="manual-title">手动添加目标</h3>
-    <p class="sheet__body">应用未出现在列表里时，可以直接写入包名；也可以写成
-      <code>com.example.app:remote</code> 只匹配单个进程。</p>
-    <label class="field">
-      <input id="manual-input" type="text" autocomplete="off" spellcheck="false"
-             placeholder="com.example.app" aria-label="包名或进程名" aria-describedby="manual-error" />
-      <span class="field__error" id="manual-error" role="alert" hidden></span>
-    </label>
-    <div class="sheet__actions">
-      <button class="btn btn--text" value="cancel" type="button" id="manual-cancel">取消</button>
-      <button class="btn btn--text" value="confirm" type="submit" id="manual-confirm">添加</button>
+  <mdui-dialog id="manual-dialog" close-on-overlay-click close-on-esc>
+    <span slot="headline" data-i18n="manualTitle">Add target app</span>
+    <div class="dialog-stack">
+      <p class="dialog-copy" data-i18n="manualHelp">Enter an Android package name.</p>
+      <mdui-text-field
+        id="manual-input"
+        variant="outlined"
+        placeholder="com.example.app"
+        data-placeholder="packageHint"
+        data-aria-label="packageHint"
+        aria-label="Package name"
+        autocomplete="off"
+        spellcheck="false"
+      ></mdui-text-field>
+      <p id="manual-error" class="field-error" role="alert" hidden></p>
     </div>
-  </form>
-</dialog>
+    <mdui-button id="manual-cancel" slot="action" variant="text" data-close data-i18n="cancel">Cancel</mdui-button>
+    <mdui-button id="manual-confirm" slot="action" variant="tonal" data-i18n="add">Add</mdui-button>
+  </mdui-dialog>
 
-<script src="assets/app.js"></script>
+  <mdui-dialog id="logs-dialog" close-on-esc>
+    <span slot="headline" data-i18n="logs">Activity logs</span>
+    <div class="dialog-stack logs-stack">
+      <div class="dialog-toolbar">
+        <span id="log-state" role="status" aria-live="polite"></span>
+        <div>
+          <mdui-button-icon id="refresh-logs" data-aria-label="refreshLogs" aria-label="Refresh logs">
+            <mdui-icon-refresh--rounded></mdui-icon-refresh--rounded>
+          </mdui-button-icon>
+          <mdui-button-icon id="copy-logs" data-aria-label="copyLogs" aria-label="Copy logs">
+            <mdui-icon-content-copy--rounded></mdui-icon-content-copy--rounded>
+          </mdui-button-icon>
+        </div>
+      </div>
+      <pre id="logs" tabindex="0"></pre>
+    </div>
+    <mdui-button slot="action" variant="text" data-close data-i18n="close">Close</mdui-button>
+  </mdui-dialog>
+
+  <mdui-dialog id="about-dialog" close-on-esc>
+    <span slot="headline" data-i18n="about">About Yukari</span>
+    <div class="dialog-stack about-stack">
+      <div class="about-mark" aria-hidden="true">
+        <mdui-icon-local-florist--rounded></mdui-icon-local-florist--rounded>
+      </div>
+      <div>
+        <div class="about-name">Yukari</div>
+        <div class="about-version" id="about-version">v2.0.0</div>
+        <div class="about-author" id="about-author"></div>
+      </div>
+      <p class="dialog-copy" data-i18n="intro">A focused configuration interface for the Yukari module.</p>
+
+      <div class="about-field">
+        <span class="about-field-label" data-i18n="config">Config</span>
+        <code id="config-path">—</code>
+        <mdui-button-icon id="copy-path" data-aria-label="copyPath" aria-label="Copy config path">
+          <mdui-icon-content-copy--rounded></mdui-icon-content-copy--rounded>
+        </mdui-button-icon>
+      </div>
+
+      <div>
+        <div class="about-field-label" data-i18n="keywords">Keywords</div>
+        <div class="keyword-list">
+          <mdui-chip>lineage</mdui-chip>
+          <mdui-chip>crdroid</mdui-chip>
+          <mdui-chip>aospa</mdui-chip>
+          <mdui-chip>pixelexperience</mdui-chip>
+          <mdui-chip>omnirom</mdui-chip>
+          <mdui-chip>protonaosp</mdui-chip>
+          <mdui-chip>profile</mdui-chip>
+        </div>
+      </div>
+
+      <a class="project-link" href="https://github.com/AkiHaza/Yukari" target="_blank" rel="noopener noreferrer">
+        <span data-i18n="github">GitHub</span>
+        <mdui-icon-open-in-new--rounded aria-hidden="true"></mdui-icon-open-in-new--rounded>
+      </a>
+    </div>
+    <mdui-button slot="action" variant="text" data-close data-i18n="close">Close</mdui-button>
+  </mdui-dialog>
+
+  <mdui-dialog id="confirm-dialog" close-on-esc>
+    <span slot="headline" id="confirm-title"></span>
+    <p id="confirm-message" class="dialog-copy"></p>
+    <mdui-button id="confirm-cancel" slot="action" variant="text" data-close data-i18n="cancel">Cancel</mdui-button>
+    <mdui-button id="confirm-ok" slot="action" variant="tonal">OK</mdui-button>
+  </mdui-dialog>
+
+  <mdui-snackbar id="snackbar" placement="bottom">
+    <span id="snackbar-text"></span>
+    <mdui-button id="snackbar-action" slot="action" variant="text" hidden></mdui-button>
+  </mdui-snackbar>
+
+  <script src="assets/runtime.js"></script>
+  <script src="assets/i18n.js"></script>
+  <script src="assets/app.js"></script>
 </body>
 </html>
