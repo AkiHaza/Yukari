@@ -1,0 +1,76 @@
+Subject: [PATCH] ksu: add the optional Yukari LineageOS type matcher
+SPDX-License-Identifier: GPL-2.0-only
+
+diff --git a/kernel/Kbuild b/kernel/Kbuild
+index 67075a0..a10d4bc 100644
+--- a/kernel/Kbuild
++++ b/kernel/Kbuild
+@@ -76,2 +76,6 @@ endif
+ 
++ifdef KBUILD_EXTMOD
++ccflags-$(CONFIG_KSU_YUKARI_LINEAGE) += -DCONFIG_KSU_YUKARI_LINEAGE=1
++endif
++
+ ccflags-y += -I$(srctree)/security/selinux -I$(srctree)/security/selinux/include
+diff --git a/kernel/Kconfig b/kernel/Kconfig
+index 88e2281..1b786f5 100644
+--- a/kernel/Kconfig
++++ b/kernel/Kconfig
+@@ -37,2 +37,11 @@ config KSU_DISABLE_POLICY
+ 
++config KSU_YUKARI_LINEAGE
++	bool "Filter LineageOS type names in KernelSU SELinux Hide"
++	depends on KSU && SECURITY_SELINUX
++	default y
++	help
++	  Treat LineageOS-specific types as unknown in the app-facing
++	  context parser while KernelSU SELinux Hide is active. This does
++	  not modify the policy or enable SELinux Hide at runtime.
++
+ config KSU_X86_PATCH_SYSCALL_DISPATCHER
+diff --git a/kernel/feature/yukari_lineage.h b/kernel/feature/yukari_lineage.h
+new file mode 100644
+index 0000000..1fd524f
+--- /dev/null
++++ b/kernel/feature/yukari_lineage.h
+@@ -0,0 +1,40 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef YUKARI_LINEAGE_H
++#define YUKARI_LINEAGE_H
++
++#include <linux/string.h>
++#include <linux/types.h>
++
++/* The caller has already split user:role:type:range and looked up the type. */
++static inline bool yukari_lineage_type(unsigned int uid, const char *type)
++{
++#ifdef CONFIG_KSU_YUKARI_LINEAGE
++    /* Keep system identities visible on secondary Android users too. */
++    if (uid % 100000U < 10000U)
++        return false;
++
++    /* LineageOS private/property_contexts uses these for ro.lineage*. */
++    if (!strcmp(type, "custom_version_prop") || !strcmp(type, "legal_url_prop"))
++        return true;
++
++    for (;;) {
++        const char *end = strchr(type, '_');
++        size_t len = end ? (size_t)(end - type) : strlen(type);
++
++        if ((len == sizeof("lineage") - 1 && !memcmp(type, "lineage", len)) ||
++            (len == sizeof("lineageos") - 1 && !memcmp(type, "lineageos", len)) ||
++            (len == sizeof("adbroot") - 1 && !memcmp(type, "adbroot", len)) ||
++            (len == sizeof("livedisplay") - 1 && !memcmp(type, "livedisplay", len)))
++            return true;
++        if (!end)
++            break;
++        type = end + 1;
++    }
++#else
++    (void)uid;
++    (void)type;
++#endif
++    return false;
++}
++
++#endif /* YUKARI_LINEAGE_H */

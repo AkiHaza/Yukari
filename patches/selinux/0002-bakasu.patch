@@ -1,0 +1,41 @@
+Subject: [PATCH] ksu: filter LineageOS types in SELinux Hide (bakasu)
+SPDX-License-Identifier: GPL-2.0-only
+
+diff --git a/kernel/feature/selinux_hide/selinux_hide_auto.c b/kernel/feature/selinux_hide/selinux_hide_auto.c
+index 5ee0c69..97c8ffc 100644
+--- a/kernel/feature/selinux_hide/selinux_hide_auto.c
++++ b/kernel/feature/selinux_hide/selinux_hide_auto.c
+@@ -3,4 +3,5 @@
+ 
+ #include <linux/cred.h>
++#include "../yukari_lineage.h"
+ #include <linux/cpu.h>
+ #include <linux/uaccess.h>
+@@ -1049,5 +1050,6 @@ static int string_to_context_struct(struct policydb *pol, struct policydb *orig_
+ 
+     typdatum = symtab_search(&pol->p_types, scontextp);
+-    if (!typdatum || typdatum->attribute) {
++    if (!typdatum || typdatum->attribute ||
++        yukari_lineage_type(ksu_get_uid_t(current_uid()), scontextp)) {
+         live_valid = false;
+     } else {
+@@ -1347,5 +1349,6 @@ static int backup_string_to_context_struct(struct policydb *pol, struct policydb
+     // ksu types fail like unknown types
+     typdatum = symtab_search(&pol->p_types, scontextp);
+-    if (!typdatum || typdatum->attribute)
++    if (!typdatum || typdatum->attribute ||
++        yukari_lineage_type(ksu_get_uid_t(current_uid()), scontextp))
+         goto out;
+ 
+diff --git a/kernel/tools/susfs_compat.mk b/kernel/tools/susfs_compat.mk
+index 9709a8a..a66659c 100644
+--- a/kernel/tools/susfs_compat.mk
++++ b/kernel/tools/susfs_compat.mk
+@@ -6,4 +6,7 @@ ifeq ($(shell grep -q "ksu_selinux_hide_running" $(srctree)/security/selinux/hoo
+   $(info -- $(REPO_NAME)/susfs_feature_check: selinux_hide manual hook found)
+   ccflags-y += -DKSU_COMPAT_HAS_SUSFS_FEATURE_SELINUX_HIDE
++  ifeq ($(CONFIG_KSU_YUKARI_LINEAGE),y)
++    $(warning Yukari: external SUSFS SELinux parser bypasses BakaSU's LineageOS filter)
++  endif
+ endif
+ 

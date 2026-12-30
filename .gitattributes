@@ -6,3 +6,5 @@ gradlew text eol=lf
 *.yaml text eol=lf
 *.properties text eol=lf
 *.jar binary
+# Blank context lines in unified diffs contain a single space, even at EOF.
+patches/selinux/*.patch text eol=lf whitespace=-blank-at-eol,-blank-at-eof
