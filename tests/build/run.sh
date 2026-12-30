@@ -8,5 +8,7 @@ done
 bash "$root/tests/build/android_sdk_test.sh"
 bash "$root/tests/build/package_test.sh"
 bash "$root/tests/build/coordinator_test.sh"
+bash "$root/tests/build/installer_test.sh" bash
+bash "$root/tests/build/config_test.sh" bash
 node --test "$root/tests/webui/app.test.cjs"
 echo 'Build infrastructure tests passed'

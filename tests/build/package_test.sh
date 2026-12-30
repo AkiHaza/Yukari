@@ -9,7 +9,8 @@ FIXTURE="$WORK_DIR/source with spaces"
 mkdir -p "$FIXTURE/scripts" "$FIXTURE/module"
 cp -- "$ROOT_DIR/scripts/package.sh" "$ROOT_DIR/scripts/verify_package.sh" \
   "$ROOT_DIR/scripts/verify_elf.sh" "$ROOT_DIR/scripts/package-files.txt" "$FIXTURE/scripts/"
-for file in module.prop config.json post-fs-data.sh service.sh customize.sh webui.sh; do
+cp -- "$ROOT_DIR/LICENSE" "$ROOT_DIR/LICENSING.md" "$FIXTURE/"
+for file in module.prop config.json config.sh post-fs-data.sh service.sh customize.sh webui.sh; do
   cp -- "$ROOT_DIR/module/$file" "$FIXTURE/module/$file"
 done
 mkdir -p "$FIXTURE/module/webroot/assets"
@@ -125,6 +126,9 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
     assert "versionCode=42" in properties
     # Keep this contract independent of scripts/package-files.txt.
     expected = {
+        "LICENSE",
+        "LICENSING.md",
+        "config.sh",
         "config.json",
         "customize.sh",
         "module.prop",
@@ -146,6 +150,8 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
     assert len(archive.read("webroot/assets/runtime.js")) > 1000
     assert len(archive.read("webroot/assets/runtime.css")) > 1000
     notice = archive.read("webroot/assets/NOTICE.txt").lower()
+    assert b"Version 2, June 1991" in archive.read("LICENSE")
+    assert b"GPL-2.0-only" in archive.read("LICENSING.md")
     assert b"mdui" in notice
     assert b"kernelsu" in notice
     executable = {"customize.sh", "post-fs-data.sh", "service.sh", "webui.sh"}

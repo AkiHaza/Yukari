@@ -2,7 +2,10 @@
 
 const THEME_KEY = 'yukari.theme';
 const THEMES = ['auto', 'light', 'dark'];
-const NAME_RE = /^[A-Za-z0-9._]+(?::[A-Za-z0-9._]+)?$/;
+const NAME_RE = /^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+(?::[A-Za-z0-9._]+)?$/;
+const RUNTIME_CHANNELS = [
+    'services', 'cache', 'feature_query', 'feature_enum', 'resources',
+];
 
 const state = {
     ready: false,
@@ -14,6 +17,10 @@ const state = {
     view: 'module',
     query: '',
     info: {},
+    runtimeStatus: null,
+    runtimeStatusLoading: false,
+    runtimeStatusRequest: 0,
+    disabledFilters: new Set(),
     apps: [],
     labels: {},
     icons: {},
@@ -87,7 +94,51 @@ function applyLoaded(data) {
         hide_features: data.info.hide_features !== 'false',
         hide_resources: data.info.hide_resources !== 'false',
     };
+    for (const setting of state.disabledFilters) {
+        if (state.flags[setting]) state.disabledFilters.delete(setting);
+    }
     state.dirty = false;
+}
+
+function normalizeRuntimeStatus(value) {
+    const status = value && typeof value === 'object' ? value : {};
+    const recordState = ['record', 'empty', 'unavailable'].includes(status.state)
+        ? status.state
+        : 'unavailable';
+    const channels = {};
+
+    RUNTIME_CHANNELS.forEach(function (channel) {
+        channels[channel] = ['off', 'ready', 'partial', 'unavailable'].includes(status[channel])
+            ? status[channel]
+            : 'unavailable';
+    });
+
+    return {
+        state: recordState,
+        time: typeof status.time === 'string' ? status.time : '',
+        process: typeof status.process === 'string' ? status.process : '',
+        channels: channels,
+    };
+}
+
+async function loadRuntimeStatus() {
+    const request = ++state.runtimeStatusRequest;
+    state.runtimeStatusLoading = true;
+    renderRuntimeStatus();
+
+    try {
+        const result = await runtime?.status?.();
+        if (request !== state.runtimeStatusRequest) return;
+        state.runtimeStatus = normalizeRuntimeStatus(result);
+    } catch (_) {
+        if (request !== state.runtimeStatusRequest) return;
+        state.runtimeStatus = null;
+    } finally {
+        if (request === state.runtimeStatusRequest) {
+            state.runtimeStatusLoading = false;
+            renderRuntimeStatus();
+        }
+    }
 }
 
 function canReload() {
@@ -97,6 +148,7 @@ function canReload() {
 async function loadAll() {
     if (!runtime || typeof runtime.load !== 'function' || !canReload()) return false;
 
+    void loadRuntimeStatus();
     state.loading = true;
     state.ready = false;
     state.failed = false;
@@ -142,11 +194,14 @@ function flushSave() {
         return Promise.resolve(false);
     }
     if (state.saveInFlight) return state.saveInFlight;
+    if (!state.dirty) return Promise.resolve(true);
 
     const task = async function () {
         let succeeded = true;
 
         while (state.dirty) {
+            clearTimeout(state.saveTimer);
+            state.saveTimer = 0;
             const version = state.saveVersion;
             const payload = configSnapshot();
             setSaveState('saving');
@@ -160,6 +215,8 @@ function flushSave() {
                     setSaveState('saved');
                 }
             } catch (error) {
+                // An older failed snapshot must not strand edits already queued behind it.
+                if (version !== state.saveVersion) continue;
                 succeeded = false;
                 state.dirty = true;
                 setSaveState('saveFailed');
@@ -174,17 +231,21 @@ function flushSave() {
         return succeeded;
     };
 
-    state.saveInFlight = state.saveQueue.catch(function () {}).then(task);
-    state.saveQueue = state.saveInFlight;
-
-    const request = state.saveInFlight;
-    renderStatus();
-    return request.finally(function () {
-        if (state.saveInFlight === request) {
-            state.saveInFlight = null;
-            renderStatus();
-        }
+    const operation = state.saveQueue.catch(function () {}).then(task);
+    const request = operation.finally(function () {
+        state.saveInFlight = null;
+        renderStatus();
     });
+    state.saveInFlight = request;
+    state.saveQueue = request;
+    renderStatus();
+    return request.then(function (succeeded) {
+        return succeeded && state.dirty ? flushSave() : succeeded;
+    });
+}
+
+function flushSaveOnExit() {
+    if (state.ready && state.dirty) void flushSave();
 }
 
 function setSaveState(key) {
@@ -380,6 +441,7 @@ function renderStatus() {
     el('hero-state').textContent = t(key);
     el('hero-version').textContent = state.ready && state.info.version ? 'v' + state.info.version : '—';
     el('hero-targets').textContent = state.ready ? t('targetCount', state.targets.size) : '—';
+    el('backup-notice').hidden = !state.ready || state.info.backup !== 'true';
 
     el('preview-badge').hidden = !(runtime && runtime.preview);
     el('loading').hidden = !state.loading;
@@ -407,7 +469,47 @@ function renderStatus() {
     el('action-reset').disabled = blocked;
     el('action-force-stop').disabled = blocked || !state.targets.size;
     el('open-logs').disabled = blocked;
-    el('refresh').disabled = state.loading || state.dirty || Boolean(state.saveTimer);
+    el('refresh').disabled = !canReload();
+    renderRuntimeStatus();
+}
+
+function renderRuntimeStatus() {
+    const status = state.runtimeStatus;
+    const record = !state.runtimeStatusLoading && status?.state === 'record';
+    let summary;
+
+    if (state.runtimeStatusLoading) summary = t('runtimeReading');
+    else if (record) summary = t('runtimeRecord');
+    else if (status?.state === 'empty') summary = t('runtimeEmpty');
+    else summary = t('runtimeUnavailable');
+
+    el('runtime-status-state').textContent = summary;
+    el('runtime-meta').hidden = !record;
+    el('runtime-time-row').hidden = !record || !status.time;
+    el('runtime-process-row').hidden = !record || !status.process;
+    el('runtime-channels').hidden = !record;
+    el('runtime-time').textContent = record ? status.time : '';
+    el('runtime-process').textContent = record ? status.process : '';
+
+    RUNTIME_CHANNELS.forEach(function (channel) {
+        const node = el('runtime-' + channel.replace('_', '-'));
+        const value = record ? status.channels[channel] : '';
+        node.dataset.state = value || 'neutral';
+        node.textContent = value ? t('runtimeChannel_' + value) : '—';
+    });
+
+    const featureFailure = record && ['feature_query', 'feature_enum'].some(function (channel) {
+        return ['partial', 'unavailable'].includes(status.channels[channel]);
+    });
+    const resourceFailure = record && ['partial', 'unavailable'].includes(status.channels.resources);
+    const ready = state.ready && !state.loading;
+    const showFeatures = ready && state.flags.hide_features && featureFailure;
+    const showResources = ready && state.flags.hide_resources && resourceFailure;
+    const showRestore = ready && [...state.disabledFilters].some((setting) => !state.flags[setting]);
+    el('disable-features').hidden = !showFeatures;
+    el('disable-resources').hidden = !showResources;
+    el('restore-filters').hidden = !showRestore;
+    el('runtime-actions').hidden = !(showFeatures || showResources || showRestore);
 }
 
 function setView(view) {
@@ -465,6 +567,25 @@ function renderAll() {
         el('confirm-message').textContent = t(confirmAction.messageKey);
         el('confirm-ok').textContent = t('confirm');
     }
+}
+
+function disableOptionalFilter(kind) {
+    const setting = kind === 'features' ? 'hide_features' : 'hide_resources';
+    if (!state.ready || !state.flags[setting]) return;
+
+    confirmDanger('confirmDisable_' + kind + 'Title', 'confirmDisable_' + kind + 'Message', function () {
+        if (!state.ready || el('disable-' + kind).hidden) return;
+        state.disabledFilters.add(setting);
+        state.flags[setting] = false;
+        scheduleSave();
+    });
+}
+
+function restoreOptionalFilters() {
+    if (!state.ready || el('restore-filters').hidden) return;
+    for (const setting of state.disabledFilters) state.flags[setting] = true;
+    state.disabledFilters.clear();
+    scheduleSave();
 }
 
 function renderLogState() {
@@ -640,9 +761,17 @@ function submitManual() {
 }
 
 let logRequest = 0;
+let showingDiagnostics = false;
 
-async function loadLogs() {
-    if (!state.ready || typeof (runtime && runtime.logs) !== 'function') return;
+async function loadLogs(diagnostics = false) {
+    if (!state.ready) return;
+    showingDiagnostics = diagnostics;
+    const toggle = el('diagnostic-toggle');
+    toggle.dataset.i18n = diagnostics ? 'showLogs' : 'showDiagnostics';
+    toggle.textContent = t(toggle.dataset.i18n);
+    el('diagnostic-note').hidden = !diagnostics;
+    el('logs').textContent = '';
+    state.logsText = '';
 
     const request = ++logRequest;
     el('refresh-logs').disabled = true;
@@ -652,7 +781,7 @@ async function loadLogs() {
     state.logStateValue = null;
 
     try {
-        const text = String(await runtime.logs()).trim();
+        const text = String(await (diagnostics ? runtime.diagnostics() : runtime.logs())).trim();
         if (request !== logRequest) return;
         state.logsText = text;
         state.logStateKey = text ? 'logLines' : 'noLogs';
@@ -725,6 +854,12 @@ function forceStopTargets() {
 }
 
 function bindEvents() {
+    document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'hidden') flushSaveOnExit();
+    });
+    window.addEventListener('pagehide', flushSaveOnExit);
+    window.addEventListener('beforeunload', flushSaveOnExit);
+
     el('bottom-nav').addEventListener('change', function (event) {
         setView(String(event.currentTarget.value || 'module'));
     });
@@ -762,16 +897,27 @@ function bindEvents() {
     });
 
     el('toggle-features').addEventListener('change', function (event) {
+        state.disabledFilters.delete('hide_features');
         state.flags.hide_features = event.currentTarget.checked;
         scheduleSave();
         renderAll();
     });
 
     el('toggle-resources').addEventListener('change', function (event) {
+        state.disabledFilters.delete('hide_resources');
         state.flags.hide_resources = event.currentTarget.checked;
         scheduleSave();
         renderAll();
     });
+
+    el('disable-features').addEventListener('click', function () {
+        disableOptionalFilter('features');
+    });
+
+    el('disable-resources').addEventListener('click', function () {
+        disableOptionalFilter('resources');
+    });
+    el('restore-filters').addEventListener('click', restoreOptionalFilters);
 
     document.querySelectorAll('.setting-row').forEach(function (row) {
         row.addEventListener('click', function (event) {
@@ -841,7 +987,8 @@ function bindEvents() {
         void loadLogs();
     });
 
-    el('refresh-logs').addEventListener('click', function () { void loadLogs(); });
+    el('refresh-logs').addEventListener('click', function () { void loadLogs(showingDiagnostics); });
+    el('diagnostic-toggle').addEventListener('click', function () { void loadLogs(!showingDiagnostics); });
 
     el('copy-logs').addEventListener('click', function () {
         if (state.logsText) void copyText(state.logsText, 'copiedLogs');

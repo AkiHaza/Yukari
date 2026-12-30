@@ -16,4 +16,25 @@ temporary projects and remove them on exit. SDK and Gradle operations use fixtur
 - Coordinator fixtures check phase order, failure propagation, checkout SHA
   validation, JDK selection and CI version overrides in the staging copy.
 
+- The installer fixtures exercise English and Chinese messages, automatic upgrade,
+  invalid backup retention, size limits, and read, write and backup failures.
+- `config_test.sh` compares the production native reader with installer and
+  WebUI reads of the same bytes. It also exercises atomic saves, setup records
+  and the selection and privacy boundaries of crash summaries. Android commands
+  run against fixtures.
+
+For the optional CI checks, install `busybox`, `mksh`, `original-awk`, `toybox`
+and `shellcheck`. The `android` fixture runs the backend with host builds of
+mksh, One True Awk and Toybox. It uses the host `tr` if Toybox omits that applet.
+Use `mksh` alone to exercise that shell with the default host utilities.
+
+```sh
+bash tests/build/shell_check.sh
+bash tests/build/config_test.sh android
+for mode in busybox standalone; do
+    bash tests/build/installer_test.sh "$mode"
+    bash tests/build/config_test.sh "$mode"
+done
+```
+
 For WebUI-specific checks, see the [WebUI test guide](../webui/README.md).

@@ -27,6 +27,20 @@ const messages = {
     settings: ['Settings', '设置'],
     moduleControl: ['Module control', '模块控制'],
     moduleControlHelp: ['Manage Yukari and review its current state.', '管理 Yukari 并查看当前状态。'],
+    backupNotice: ['An invalid configuration backup from an upgrade was retained (config.json.invalid or a numbered copy).', '发现升级时保留的无效配置备份（config.json.invalid 或带编号的副本）。'],
+    runtimeTitle: ['Runtime status', '运行时状态'],
+    runtimeHistory: ['Historical record from this boot. It does not confirm live state or successful behavior.', '本次启动的历史记录，不代表当前实时状态或功能已成功运行。'],
+    runtimeChannels: ['Runtime channels', '运行时通道'],
+    runtimeTime: ['Record time', '记录时间'],
+    runtimeProcess: ['Process', '进程'],
+    runtimeServices: ['Services', '服务'],
+    runtimeCache: ['Cache', '缓存'],
+    runtimeFeatureQuery: ['Feature query', '特性查询'],
+    runtimeFeatureEnum: ['Feature enumeration', '特性枚举'],
+    runtimeResources: ['Resources', '资源'],
+    disableFeatures: ['Disable feature filtering', '停用特性过滤'],
+    disableResources: ['Disable resource filtering', '停用资源过滤'],
+    restoreFilters: ['Restore filter choices', '恢复过滤选项'],
     moduleToggleHelp: ['Turn Yukari filtering on or off.', '开启或关闭 Yukari 过滤。'],
     moduleVersion: ['Version', '版本'],
     selectedTargets: ['Selected targets', '已选目标'],
@@ -47,6 +61,10 @@ const messages = {
     forceStop: ['Force stop targets', '强制停止目标应用'],
     reset: ['Reset to defaults', '恢复默认设置'],
     about: ['About Yukari', '关于 Yukari'],
+    license: [
+        'GPL-2.0-only. See LICENSE and LICENSING.md in the module ZIP for the license and additional WebUI permission.',
+        'Yukari 使用 GPL-2.0-only。许可全文和 WebUI 附加许可见安装包中的 LICENSE 和 LICENSING.md。'
+    ],
     apps: ['Target apps', '目标应用'],
     add: ['Add', '添加'],
     search: ['Search apps or packages', '搜索应用或包名'],
@@ -78,6 +96,14 @@ const messages = {
     restartNeeded: ['Restart needed', '需要重启'],
     filteringOff: ['Filtering off', '过滤已关闭'],
     unavailable: ['Unavailable', '不可用'],
+    runtimeReading: ['Reading boot record…', '正在读取启动记录…'],
+    runtimeRecord: ['Boot record available', '有本次启动记录'],
+    runtimeEmpty: ['No record from this boot', '本次启动暂无记录'],
+    runtimeUnavailable: ['Runtime status unavailable', '运行时状态不可用'],
+    runtimeChannel_off: ['Off', '未启用'],
+    runtimeChannel_ready: ['Ready', '就绪'],
+    runtimeChannel_partial: ['Partial', '部分可用'],
+    runtimeChannel_unavailable: ['Unavailable', '不可用'],
     loading: ['Loading…', '正在加载…'],
     loadErrorText: ['Could not load module configuration. Try again.', '无法读取模块配置，请重试。'],
     invalidConfig: ['The runtime returned an invalid configuration.', '运行时返回的配置无效。'],
@@ -110,8 +136,8 @@ const messages = {
         function (label, pkg) { return '过滤 ' + label + '（' + pkg + '）'; }
     ],
     invalidTarget: [
-        'Use letters, numbers, periods and underscores, with at most one colon before a process name.',
-        '仅允许字母、数字、点和下划线，进程名之前最多使用一个冒号。'
+        'Use a package name like com.example.app. Each dot-separated part must start with a letter. To target one process, add :process.',
+        '请输入类似 com.example.app 的包名。每个点分段必须以字母开头。如需指定单个进程，请添加 :进程名。'
     ],
     duplicateTarget: ['That target is already selected.', '该目标已在列表中。'],
     addedTarget: [
@@ -150,6 +176,10 @@ const messages = {
     confirmResetMessage: ['Filtering and both filters will be enabled, and all targets will be removed.', '将启用过滤及两个过滤项，并移除所有目标。'],
     confirmStopTitle: ['Force stop targets?', '强制停止目标应用？'],
     confirmStopMessage: ['Selected target apps will be stopped immediately.', '将立即停止已选目标应用。'],
+    confirmDisable_featuresTitle: ['Disable feature filtering?', '停用特性过滤？'],
+    confirmDisable_featuresMessage: ['Feature filtering will be turned off for all selected apps, and the current settings will be saved.', '将为所有已选应用关闭特性过滤并保存当前设置。'],
+    confirmDisable_resourcesTitle: ['Disable resource filtering?', '停用资源过滤？'],
+    confirmDisable_resourcesMessage: ['Resource filtering will be turned off for all selected apps, and the current settings will be saved.', '将为所有已选应用关闭资源过滤并保存当前设置。'],
     confirm: ['Confirm', '确认'],
     resetDone: ['Defaults restored.', '已恢复默认设置。'],
     noTargets: ['No targets selected.', '尚未选择目标。'],
@@ -162,6 +192,9 @@ const messages = {
         function (value) { return '强制停止失败。' + value; }
     ],
 
+    showDiagnostics: ['Diagnostics', '诊断摘要'],
+    showLogs: ['Back to logs', '返回日志'],
+    diagnosticNote: ['Includes process names and available crash events for selected apps. Events do not establish a cause.', '摘要含已选应用的进程名和可查到的崩溃记录，无法据此确定崩溃原因。'],
     readingLogs: ['Loading logs…', '正在读取日志…'],
     logLines: [
         function (n) { return n + ' ' + (Number(n) === 1 ? 'line' : 'lines'); },

@@ -89,7 +89,10 @@ STAGE="$WORK_DIR/stage"
 TEMP_ZIP="$WORK_DIR/Yukari.zip"
 mkdir -p -- "$STAGE/zygisk"
 for file in "${files[@]}"; do
-  source="$ROOT_DIR/module/$file"
+  case "$file" in
+    LICENSE|LICENSING.md) source="$ROOT_DIR/$file" ;;
+    *) source="$ROOT_DIR/module/$file" ;;
+  esac
   mkdir -p -- "$STAGE/$(dirname -- "$file")"
   cp -- "$source" "$STAGE/$file"
 done
@@ -138,7 +141,7 @@ with zipfile.ZipFile(sys.argv[2], "w", compression=zipfile.ZIP_DEFLATED, compres
         if path.is_file():
             name = path.relative_to(stage).as_posix()
             entry = zipfile.ZipInfo.from_file(path, name)
-            mode = 0o755 if path.suffix == ".sh" else 0o644
+            mode = 0o755 if path.suffix == ".sh" and name != "config.sh" else 0o644
             entry.external_attr = (stat.S_IFREG | mode) << 16
             with path.open("rb") as source:
                 archive.writestr(entry, source.read(), compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)

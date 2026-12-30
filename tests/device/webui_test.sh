@@ -6,6 +6,7 @@ set -eu
 module=${1:-/data/adb/modules/Yukari}
 fixture=$(mktemp -d /data/local/tmp/yukari-webui-test.XXXXXX)
 trap 'rm -rf "$fixture"' EXIT
+cp "$module/config.sh" "$fixture/config.sh"
 cp "$module/webui.sh" "$fixture/webui.sh"
 cp "$module/module.prop" "$fixture/module.prop"
 mkdir "$fixture/bin"

@@ -405,21 +405,13 @@ test('official kernelsu pm facade forwards package arrays and preserves per-user
 test('backend preserves read, save, log and force-stop error surfaces', () => {
     const source = read(join(root, 'module/webui.sh'));
 
-    for (const command of ['info)', 'targets)', 'apps)', 'logs)', 'save)', 'force-stop)']) {
+    for (const command of ['info)', 'targets)', 'apps)', 'logs)', 'status)', 'save)', 'force-stop)']) {
         assert.ok(source.includes(command), 'backend missing ' + command);
     }
 
-    assert.match(source, /payload requires a targets array/);
+    assert.match(source, /yukari_parse_config save/);
+    assert.match(source, /yukari_read_config "\$CONFIG"/);
     assert.match(source, /payload does not match the config schema/);
-    assert.match(source, /validate_save_payload\(\)/);
-    assert.match(
-        source,
-        /key != "enabled" && key != "hide_features" && key != "hide_resources" && key != "targets"/,
-    );
-    assert.match(
-        source,
-        /!seen\["enabled"\].*!seen\["hide_features"\].*!seen\["hide_resources"\].*!seen\["targets"\]/s,
-    );
     assert.match(source, /tmp="\$MODDIR\/\.config\.json\.\$\$"/);
     assert.doesNotMatch(source, /CONFIG\.tmp/);
     assert.match(source, /mv -f "\$tmp" "\$CONFIG"/);
@@ -434,4 +426,46 @@ test('backend preserves read, save, log and force-stop error surfaces', () => {
 test('Node contract test has no third-party require dependency', () => {
     const source = read(__filename);
     assert.doesNotMatch(source, /require\(["'](?:playwright|mdui|kernelsu|esbuild)["']\)/);
+});
+
+
+test('new backends supply one validated config snapshot and preserve upgrade notices', async () => {
+    let info = 'config=ready\nenabled=false\nhide_features=true\nhide_resources=false\nbackup=true\ntargets=1\ntarget_list=com.example.app:remote\n';
+    const runtime = loadRuntimeApi({ command: async command => {
+        if (/for d in/.test(command)) return { errno: 0, stdout: '/data/adb/modules/Yukari\n' };
+        if (/webui\.sh info/.test(command)) return { errno: 0, stdout: info };
+        if (/webui\.sh apps|accent1_600/.test(command)) return { errno: 0, stdout: '' };
+        throw new Error(`unexpected second read: ${command}`);
+    }});
+    const loaded = await runtime.api.load();
+    assert.equal(loaded.info.enabled, 'false');
+    assert.equal(loaded.info.backup, 'true');
+    assert.deepEqual(Array.from(loaded.targets), ['com.example.app:remote']);
+    info = info.replace('targets=1', 'targets=2');
+    await assert.rejects(runtime.api.load(), /incomplete/);
+    info = info.replace('targets=2', 'targets=0').replace('com.example.app:remote', '');
+    assert.equal((await runtime.api.load()).targets.length, 0);
+});
+
+test('loading record distinguishes absent, malformed and inaccessible reports', async () => {
+    const line = '12-29 19:41:22.310 I/Yukari  ( 8427): active process=com.example.app:worker services=ready cache=unavailable feature_query=ready feature_enum=off resources=partial';
+    let result = { errno: 0, stdout: line + '\n' };
+    const runtime = loadRuntimeApi({ command: async command => {
+        if (/for d in/.test(command)) return { errno: 0, stdout: '/data/adb/modules/Yukari\n' };
+        assert.match(command, /webui\.sh status$/);
+        return result;
+    }});
+    assert.deepEqual({ ...await runtime.api.status() }, {
+        state: 'record', time: '12-29 19:41:22.310', process: 'com.example.app:worker',
+        services: 'ready', cache: 'unavailable', feature_query: 'ready', feature_enum: 'off', resources: 'partial',
+    });
+    for (const stdout of [line.replace('services=ready', 'services=partial'), line.replace('com.example.app', '<html>'), line + '\nbad', 'garbage']) {
+        result = { errno: 0, stdout };
+        assert.equal((await runtime.api.status()).state, 'unavailable');
+    }
+    result = { errno: 0, stdout: '' };
+    assert.equal((await runtime.api.status()).state, 'empty');
+    result = { errno: 1, stdout: line };
+    assert.equal((await runtime.api.status()).state, 'unavailable');
+    assert.equal((await loadRuntimeApi({preview: true}).api.status()).state, 'empty');
 });

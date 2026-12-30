@@ -54,7 +54,11 @@ filtered reply also returns its original buffer to the Binder driver.
 ```
 
 All three switches default to `true`. Set any switch explicitly to `false` to disable
-the corresponding behavior.
+the corresponding behavior. A config must contain one `targets` array (possibly
+empty) and fit in 64 KiB. Use unescaped ASCII keys and package/process names.
+Unknown fields, duplicate keys or targets and incomplete JSON invalidate the
+whole file. In that case, new processes skip setup and the WebUI reports an
+error. Repair the file and refresh the WebUI.
 
 `hide_features` enables exact Lineage feature filtering for selected processes
 by default.
@@ -71,16 +75,29 @@ AssetManager confirms their package mapping; an unrelated `0x3f` package remains
 untouched. Missing mappings leave ID access visible. Arrays, themes and package
 map enumeration are outside this channel. This option also defaults to true.
 
+### Upgrades and recovery
+
+The installer uses English or Chinese according to the device locale. Upgrading
+keeps targets and explicit switches and fills in missing switches automatically.
+If normalization would exceed the size limit, the validated file stays unchanged.
+
+An invalid configuration is backed up in the new module directory as
+`config.json.invalid` or a numbered copy. The installer then uses the packaged
+defaults with no selected apps. Read, write or backup failures stop installation.
+Use the backup to repair your settings or select targets again in the WebUI.
+
 ### WebUI
 
 Yukari includes an offline WebUI. Open it from the module card in
 **KernelSU / APatch**. On **Magisk**, open Yukari in KSU WebUI Standalone or
 WebUI X.
 
-- **Module** shows the main switch, module status, version and selected target count.
+- **Module** shows the main switch, module status, version, target count and the
+  last available setup report from this boot. You can disable an affected optional
+  channel after confirmation and restore your choices in the same session.
 - **Apps** lets you search and filter the target list and add a package or a
   process such as `com.example.app:remote`.
-- **Settings** contains the feature and resource switches, activity logs,
+- **Settings** contains the feature and resource switches, activity logs, diagnostics,
   force-stop, reset and the About dialog.
 
 Use the bottom navigation to switch views. Changes to the configuration save
@@ -116,3 +133,11 @@ the other installed channels.
 For read-only loading diagnostics run
 `bash scripts/diagnose_device.sh package.name [adb-serial]`. Follow the
 [device acceptance checklist](tests/device/README.md) to verify real API behavior.
+
+### License
+
+Yukari's original code is licensed under [GNU GPL version 2 only](LICENSE)
+(`GPL-2.0-only`). See [LICENSING.md](LICENSING.md) for the additional permission
+covering two Apache-2.0 WebUI packages. The adapted Magisk Zygisk API header
+and other third-party components retain their own permissions. The WebUI
+[third-party notices](module/webroot/assets/NOTICE.txt) ship with the module.

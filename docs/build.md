@@ -24,6 +24,19 @@ bash scripts/build.sh all
 `cmdline-tools/latest/bin/sdkmanager` 或带版本号的命令行工具；脚本不下载未知
 来源的初始化程序。Wrapper 使用仓库指定的官方分发地址及哈希，不需要全局 Gradle。
 
+### 从源码压缩包构建
+
+统一入口需要 Git 提交信息。从不含 `.git` 的源码压缩包构建时，设置好上面的环境变量，
+在解压后的项目根目录依次运行以下命令。源码包已包含离线 WebUI 资源。
+
+```bash
+bash scripts/android-sdk.sh
+bash gradlew --no-daemon --max-workers=2 :module:assembleRelease
+bash scripts/package.sh
+```
+
+最后一步会生成并验证 `out/Yukari.zip`。
+
 ## 统一入口
 
 | 命令 | 行为 |
@@ -53,7 +66,7 @@ bash scripts/package.sh --library /path/to/libyukari.so --output /path/to/Yukari
 ELF 验证要求 AArch64 动态库且仅导出 Zygisk 入口。ZIP 验证检查条目清单、
 重复或危险路径、CRC 和模块属性。打包和 ZIP 校验共用 `scripts/package-files.txt`。
 ZIP 回归测试独立断言精确的条目集合。生成的 native 库放在 `zygisk/arm64-v8a.so`。
-入口脚本使用 `0755`，WebUI 静态文件使用 `0644`。
+入口脚本使用 `0755`，共享脚本 `config.sh`、许可文件和 WebUI 静态文件使用 `0644`。
 
 ## WebUI 运行时
 
@@ -80,7 +93,9 @@ npm run --prefix tools/webui build
 
 `host-tests` 通过 `setup-node` 配置 Node.js 24，执行 `npm ci --prefix tools/webui`，
 重建 WebUI 并核对 `runtime.js`、`runtime.css` 和 `NOTICE.txt` 是否与仓库版本一致。
-配置 JDK 17 后，运行 `bash scripts/build.sh test`（含 WebUI Node 测试），再安装
+配置 JDK 17 后，运行 ASan 和 UBSan 检查、ShellCheck、`bash scripts/build.sh test`
+（含 WebUI Node 测试），并在 BusyBox 普通模式和独立模式下重复安装与配置测试。
+配置测试还会使用宿主版 mksh、One True Awk 和 Toybox，复核 Android 脚本兼容性。随后安装
 Chromium 及其系统依赖并运行浏览器测试。`host-tests` 通过后，`android-build`
 准备 SDK、编译并打包 Android 模块。详见 [WebUI 测试说明](../tests/webui/README.md)。
 

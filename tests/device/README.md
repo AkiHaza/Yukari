@@ -65,3 +65,17 @@ adb shell sh /data/local/tmp/webui_test.sh /data/adb/modules/Yukari
 The test uses an isolated temporary directory and checks config reads, empty and
 process targets, save round trips, permissions and command failure propagation.
 It does not modify the installed config or stop apps.
+
+## WebUI status and migration
+
+- Upgrade a test installation with a disabled switch and a private-process
+  target. Verify both survive a reboot without key input. On a disposable
+  fixture, also verify that a truncated file is preserved byte-for-byte in
+  `config.json.invalid` and a later upgrade preserves that backup.
+- Compare the module page with the latest `active process=` log entry, including
+  its timestamp. With no entry, confirm that settings remain editable. Exercise
+  cancellation and restoration of optional channel changes.
+- Change an option, immediately background the manager and reopen it. Confirm
+  the saved value. Check the log dialog and the opt-in diagnostics view with a
+  test app. A crash event alone does not establish a cause. Check the copied
+  summary for unrelated package names, exception messages or stack traces.

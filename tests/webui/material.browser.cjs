@@ -30,11 +30,18 @@ function managerInit() {
         failNext: Object.create(null),
         holdLoad: Boolean(window.__holdManagerLoad),
         pending: [],
+        holdSave: false,
+        pendingSaves: [],
     };
     window.__managerState = state;
     window.__releaseManagerLoad = () => {
         state.holdLoad = false;
         const pending = state.pending.splice(0);
+        pending.forEach((respond) => queueMicrotask(respond));
+    };
+    window.__releaseManagerSaves = () => {
+        state.holdSave = false;
+        const pending = state.pendingSaves.splice(0);
         pending.forEach((respond) => queueMicrotask(respond));
     };
 
@@ -60,9 +67,13 @@ function managerInit() {
             'com.example.beta',
             'com.example.longpackage.with.a.very.long.identifier',
         ].join('\n'),
+        diagnostics: 'Yukari 2.0.0\nlast_ready_setup=unknown\nam_crash[com.example.alpha]=2\n',
         logs: 'I/Yukari: started\nE/Yukari: sample error\n',
+        status: '12-29 19:41:22.310 I/Yukari  ( 8427): active process=com.example.alpha services=ready cache=ready feature_query=unavailable feature_enum=ready resources=partial\n',
         'force-stop': 'stopped=2\n',
     };
+    state.infoOutput = outputs.info;
+    state.statusOutput = outputs.status;
 
     const packages = [
         { packageName: 'com.example.alpha', appLabel: 'Alpha', userId: 0 },
@@ -78,11 +89,24 @@ function managerInit() {
         if (/webui\.sh\s+info(?:\s|$)/.test(command)) return 'info';
         if (/webui\.sh\s+targets(?:\s|$)/.test(command)) return 'targets';
         if (/webui\.sh\s+apps(?:\s|$)/.test(command)) return 'apps';
+        if (/webui\.sh\s+diagnostics(?:\s|$)/.test(command)) return 'diagnostics';
         if (/webui\.sh\s+logs(?:\s|$)/.test(command)) return 'logs';
+        if (/webui\.sh\s+status(?:\s|$)/.test(command)) return 'status';
         if (/webui\.sh\s+force-stop(?:\s|$)/.test(command)) return 'force-stop';
         if (/webui\.sh\s+save(?:\s|$)/.test(command)) return 'save';
         if (/for\s+d\s+in[\s\S]*Yukari/.test(command)) return 'resolve';
         return 'other';
+    }
+
+    function outputFor(kind) {
+        if (kind === 'resolve') return '/data/adb/modules/Yukari\n';
+        if (kind === 'save') return 'saved\n';
+        if (kind === 'targets') {
+            return ++state.targetReads === 1 ? outputs.targets : outputs.forceStopTargets;
+        }
+        if (kind === 'info') return state.infoOutput;
+        if (kind === 'status') return state.statusOutput;
+        return outputs[kind] || '';
     }
 
     window.ksu = {
@@ -113,18 +137,17 @@ function managerInit() {
                     return;
                 }
 
-                const stdout = kind === 'resolve'
-                    ? '/data/adb/modules/Yukari\n'
-                    : kind === 'save'
-                        ? 'saved\n'
-                        : kind === 'targets'
-                            ? (++state.targetReads === 1 ? outputs.targets : outputs.forceStopTargets)
-                            : outputs[kind] || '';
+                const stdout = outputFor(kind);
                 window[callback](0, stdout, '');
             };
 
             if (state.holdLoad && kind === 'resolve') {
                 state.pending.push(respond);
+                return;
+            }
+
+            if (state.holdSave && kind === 'save') {
+                state.pendingSaves.push(respond);
                 return;
             }
 
@@ -138,13 +161,7 @@ function managerInit() {
                 return;
             }
 
-            const stdout = kind === 'resolve'
-                ? '/data/adb/modules/Yukari\n'
-                : kind === 'save'
-                    ? 'saved\n'
-                    : kind === 'targets'
-                        ? (++state.targetReads === 1 ? outputs.targets : outputs.forceStopTargets)
-                        : outputs[kind] || '';
+            const stdout = outputFor(kind);
             queueMicrotask(() => window[callback](0, stdout, ''));
         },
         pm() {
@@ -312,6 +329,7 @@ test('manager mode calls the official runtime, saves configuration and retries r
         packageRequests: __managerState.packageRequests,
     }));
     assert.ok(bridge.commands.some((command) => /webui\.sh\s+info/.test(command)));
+    assert.ok(bridge.commands.some((command) => /webui\.sh\s+status/.test(command)));
     assert.ok(bridge.commands.some((command) => /webui\.sh\s+targets/.test(command)));
     assert.ok(bridge.commands.some((command) => /webui\.sh\s+apps/.test(command)));
     assert.ok(bridge.options.every((options) => options && typeof options === 'object'));
@@ -364,6 +382,222 @@ test('manager mode calls the official runtime, saves configuration and retries r
     await waitReady(state.page);
 
     assert.deepEqual(state.remoteRequests, []);
+    assert.deepEqual(state.pageErrors, []);
+    assert.deepEqual(state.consoleErrors, []);
+});
+
+test('runtime status reads the boot record independently and handles empty and unavailable results', async (t) => {
+    const browser = await launchBrowser();
+    t.after(() => browser.close());
+
+    const state = await newPage(browser, { locale: 'en-US' });
+    t.after(() => state.context.close());
+    await state.page.goto(entryUrl());
+    await waitReady(state.page);
+    await state.page.waitForFunction(() =>
+        document.querySelector('#runtime-resources')?.dataset.state === 'partial');
+
+    assert.equal(await state.page.locator('#runtime-status-state').textContent(), 'Boot record available');
+    assert.equal(await state.page.locator('#runtime-time').textContent(), '12-29 19:41:22.310');
+    assert.equal(await state.page.locator('#runtime-process').textContent(), 'com.example.alpha');
+    assert.equal(await state.page.locator('#runtime-services').getAttribute('data-state'), 'ready');
+    assert.equal(await state.page.locator('#runtime-feature-query').getAttribute('data-state'), 'unavailable');
+    assert.equal(await state.page.locator('#runtime-channels').isVisible(), true);
+    assert.equal(await state.page.locator('#disable-features').isVisible(), true);
+    assert.equal(await state.page.locator('#disable-resources').isVisible(), false);
+    assert.match(await state.page.locator('.runtime-history').textContent(), /does not confirm live state/i);
+
+    await state.page.evaluate(() => {
+        __managerState.statusOutput = '';
+        const exec = window.ksu.exec;
+        window.ksu.exec = function (command, ...args) {
+            if (command.endsWith('/webui.sh status')) {
+                window.__releaseStatusRead = () => exec.call(this, command, ...args);
+                window.ksu.exec = exec;
+            } else {
+                exec.call(this, command, ...args);
+            }
+        };
+    });
+    await state.page.locator('#refresh').click();
+    await state.page.waitForFunction(() => typeof window.__releaseStatusRead === 'function');
+    await waitReady(state.page);
+    assert.equal(await state.page.locator('#runtime-status-state').textContent(), 'Reading boot record…');
+    assert.equal(await state.page.locator('#runtime-channels').isVisible(), false);
+    assert.equal(await state.page.locator('#disable-features').isVisible(), false);
+    await state.page.evaluate(() => window.__releaseStatusRead());
+    await state.page.waitForFunction(() =>
+        document.querySelector('#runtime-status-state')?.textContent === 'No record from this boot');
+    assert.equal(await state.page.locator('#runtime-time-row').isVisible(), false);
+    assert.equal(await state.page.locator('#runtime-channels').isVisible(), false);
+    assert.equal(await state.page.locator('#toggle-enabled').isDisabled(), false);
+
+    await state.page.evaluate(() => {
+        __managerState.failNext.status = { errno: 1, stderr: 'status denied' };
+    });
+    await state.page.locator('#refresh').click();
+    await state.page.waitForFunction(() =>
+        document.querySelector('#runtime-status-state')?.textContent === 'Runtime status unavailable');
+    await waitReady(state.page);
+    assert.equal(await state.page.locator('#runtime-channels').isVisible(), false);
+    assert.equal(await state.page.locator('#runtime-services').textContent(), '—');
+    assert.equal(await state.page.locator('#toggle-enabled').isDisabled(), false);
+    assert.equal(await state.page.locator('#load-error').isVisible(), false);
+
+    await state.page.locator('#language-toggle').click();
+    assert.match(await state.page.locator('.runtime-history').textContent(), /本次启动的历史记录/);
+    assert.match(await state.page.locator('#runtime-status-state').textContent(), /运行时状态不可用/);
+
+    await state.page.evaluate(() => {
+        __managerState.statusOutput = '12-29 20:01:02.003 I/Yukari  ( 8427): active process=com.example.beta:worker services=ready cache=unavailable feature_query=off feature_enum=off resources=ready\n';
+    });
+    await state.page.locator('#refresh').click();
+    await state.page.waitForFunction(() =>
+        document.querySelector('#runtime-process')?.textContent === 'com.example.beta:worker');
+    assert.equal(await state.page.locator('#runtime-time').textContent(), '12-29 20:01:02.003');
+    assert.equal(await state.page.locator('#runtime-cache').textContent(), '不可用');
+    assert.equal(await state.page.locator('#runtime-feature-query').textContent(), '未启用');
+    assert.equal(await state.page.locator('#disable-features').isVisible(), false);
+    assert.deepEqual(state.pageErrors, []);
+    assert.deepEqual(state.consoleErrors, []);
+});
+
+test('failing optional filters require confirmation, save, support undo and show backup notices', async (t) => {
+    const browser = await launchBrowser();
+    t.after(() => browser.close());
+
+    const state = await newPage(browser, { locale: 'en-US' });
+    t.after(() => state.context.close());
+    await state.page.goto(entryUrl());
+    await waitReady(state.page);
+    await state.page.waitForFunction(() =>
+        document.querySelector('#runtime-feature-query')?.dataset.state === 'unavailable');
+    await state.page.evaluate(() => {
+        __managerState.infoOutput = __managerState.infoOutput.replace(
+            'hide_resources=false', 'hide_resources=true');
+    });
+    await state.page.locator('#refresh').click();
+    await waitReady(state.page);
+
+    assert.equal(await state.page.locator('#disable-features').isVisible(), true);
+    assert.equal(await state.page.locator('#disable-resources').isVisible(), true);
+    assert.equal(await state.page.locator('#toggle-features').evaluate((node) => node.checked), true);
+    assert.equal(await state.page.locator('#toggle-resources').evaluate((node) => node.checked), true);
+
+    await state.page.locator('#disable-features').click();
+    assert.equal(await state.page.locator('#confirm-dialog').evaluate((node) => node.open), true);
+    assert.match(await state.page.locator('#confirm-message').textContent(), /all selected apps/i);
+    await state.page.locator('#confirm-cancel').click();
+    assert.equal(await state.page.locator('#toggle-features').evaluate((node) => node.checked), true);
+    assert.equal(await state.page.evaluate(() => __managerState.saves.length), 0);
+
+    await state.page.locator('#disable-features').click();
+    await state.page.locator('#confirm-ok').click();
+    await state.page.waitForFunction(() =>
+        __managerState.saves.some((save) => save.hide_features === false));
+    assert.equal(await state.page.locator('#toggle-features').evaluate((node) => node.checked), false);
+    assert.equal(await state.page.locator('#toggle-resources').evaluate((node) => node.checked), true);
+    assert.equal(await state.page.locator('#restore-filters').isVisible(), true);
+
+    await state.page.locator('#disable-resources').click();
+    assert.match(await state.page.locator('#confirm-message').textContent(), /all selected apps/i);
+    await state.page.locator('#confirm-ok').click();
+    await state.page.waitForFunction(() =>
+        __managerState.saves.some((save) => save.hide_resources === false));
+    assert.equal(await state.page.locator('#toggle-resources').evaluate((node) => node.checked), false);
+
+    await state.page.locator('#restore-filters').click();
+    await state.page.waitForFunction(() => {
+        const saved = __managerState.saves.at(-1);
+        return saved?.hide_features && saved.hide_resources;
+    });
+    assert.deepEqual(await state.page.evaluate(() => __managerState.saves), [
+        { enabled: true, hide_features: false, hide_resources: true, targets: ['com.example.alpha', 'com.removed.app:worker'] },
+        { enabled: true, hide_features: false, hide_resources: false, targets: ['com.example.alpha', 'com.removed.app:worker'] },
+        { enabled: true, hide_features: true, hide_resources: true, targets: ['com.example.alpha', 'com.removed.app:worker'] },
+    ]);
+    assert.equal(await state.page.locator('#restore-filters').isVisible(), false);
+    assert.equal(await state.page.locator('#backup-notice').isVisible(), false);
+
+    await state.page.evaluate(() => {
+        __managerState.infoOutput += '\nbackup=true';
+    });
+    await state.page.locator('#refresh').click();
+    await waitReady(state.page);
+    assert.equal(await state.page.locator('#backup-notice').isVisible(), true);
+    assert.match(await state.page.locator('#backup-notice').textContent(), /config\.json\.invalid or a numbered copy/i);
+    await state.page.locator('#language-toggle').click();
+    assert.match(await state.page.locator('#backup-notice').textContent(), /发现升级时保留的无效配置备份.*带编号的副本/);
+
+    assert.deepEqual(state.pageErrors, []);
+    assert.deepEqual(state.consoleErrors, []);
+});
+
+test('page lifecycle events flush pending saves and preserve edits made during an in-flight save', async (t) => {
+    const browser = await launchBrowser();
+    t.after(() => browser.close());
+
+    const state = await newPage(browser, { locale: 'en-US' });
+    t.after(() => state.context.close());
+    await state.page.clock.install({ time: 0 });
+    await state.page.goto(entryUrl());
+    await waitReady(state.page);
+    await state.page.clock.pauseAt(await state.page.evaluate(() => Date.now() + 1000));
+
+    const edit = (checked) => state.page.evaluate((value) => {
+        const toggle = document.querySelector('#toggle-enabled');
+        toggle.checked = value;
+        toggle.dispatchEvent(new Event('change', { bubbles: true }));
+    }, checked);
+    const lifecycle = (type, visibility = 'hidden') => state.page.evaluate(({ type, visibility }) => {
+        if (type === 'visibilitychange') {
+            Object.defineProperty(document, 'visibilityState', { configurable: true, value: visibility });
+            try {
+                document.dispatchEvent(new Event(type));
+            } finally {
+                delete document.visibilityState;
+            }
+        } else {
+            window.dispatchEvent(new Event(type));
+        }
+    }, { type, visibility });
+    const saves = () => state.page.evaluate(() => __managerState.saves.map((save) => save.enabled));
+
+    await edit(false);
+    await lifecycle('visibilitychange', 'visible');
+    assert.deepEqual(await saves(), []);
+    await lifecycle('visibilitychange');
+    assert.deepEqual(await saves(), [false]);
+
+    await edit(true);
+    await lifecycle('pagehide');
+    assert.deepEqual(await saves(), [false, true]);
+
+    await edit(false);
+    await lifecycle('beforeunload');
+    assert.deepEqual(await saves(), [false, true, false]);
+
+    for (const failFirst of [false, true]) {
+        await state.page.evaluate((failFirst) => {
+            __managerState.holdSave = true;
+            if (failFirst) __managerState.failNext.save = { errno: 1, stderr: 'save denied' };
+        }, failFirst);
+        const previousSaves = await saves();
+        await edit(true);
+        await state.page.clock.runFor(180);
+        assert.deepEqual(await saves(), [...previousSaves, true]);
+
+        await edit(false);
+        await lifecycle('visibilitychange');
+        await lifecycle('pagehide');
+        await lifecycle('beforeunload');
+        assert.deepEqual(await saves(), [...previousSaves, true]);
+
+        await state.page.evaluate(() => window.__releaseManagerSaves());
+        assert.deepEqual(await saves(), [...previousSaves, true, false]);
+        await state.page.clock.runFor(180);
+        assert.deepEqual(await saves(), [...previousSaves, true, false]);
+    }
     assert.deepEqual(state.pageErrors, []);
     assert.deepEqual(state.consoleErrors, []);
 });
@@ -442,6 +676,11 @@ test('search, filters, bulk undo, manual rules, logs and dangerous confirmations
     assert.equal(await state.page.locator('#manual-error').isVisible(), true);
     assert.equal(await state.page.evaluate(() => __managerState.saves.length), savesBeforeInvalid);
 
+    await fillTextField(state.page, '#manual-input', 'com.2invalid');
+    await state.page.locator('#manual-confirm').click();
+    assert.equal(await state.page.locator('#manual-error').isVisible(), true);
+    assert.equal(await state.page.evaluate(() => __managerState.saves.length), savesBeforeInvalid);
+
     await fillTextField(state.page, '#manual-input', 'com.manual.example:worker');
     await state.page.locator('#manual-confirm').click();
     await state.page.waitForFunction(() =>
@@ -453,6 +692,12 @@ test('search, filters, bulk undo, manual rules, logs and dangerous confirmations
     await state.page.waitForFunction(() =>
         document.querySelector('#logs').textContent.includes('Yukari'));
     assert.match(await state.page.locator('#logs').textContent(), /sample error/);
+    assert.equal(await state.page.evaluate(() => __managerState.calls.some(x => x.command.endsWith(' diagnostics'))), false);
+    await state.page.locator('#diagnostic-toggle').click();
+    await state.page.waitForFunction(() => document.querySelector('#logs').textContent.includes('am_crash[com.example.alpha]=2'));
+    assert.equal(await state.page.locator('#diagnostic-note').isVisible(), true);
+    await state.page.locator('#diagnostic-toggle').click();
+    await state.page.waitForFunction(() => document.querySelector('#logs').textContent.includes('sample error'));
 
     await state.page.evaluate(() => {
         __managerState.failNext.logs = { errno: 1, stderr: 'log denied' };
@@ -544,6 +789,12 @@ test('file preview needs ?preview=1 and bridge-less file mode is read-only', asy
     await preview.page.locator('.app-check').first().click();
     await preview.page.waitForTimeout(350);
     assert.notEqual(await preview.page.locator('#count-selected').textContent(), before);
+    await openView(preview.page, 'settings');
+    await preview.page.locator('#open-about').click();
+    const license = preview.page.locator('#about-dialog [data-i18n="license"]');
+    await license.waitFor({ state: 'visible' });
+    assert.match(await license.textContent(), /GPL-2\.0-only.*LICENSING\.md/);
+    await preview.page.locator('#about-dialog [data-close]').click();
     assert.deepEqual(preview.remoteRequests, []);
     assert.deepEqual(preview.pageErrors, []);
 

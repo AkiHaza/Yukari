@@ -1,4 +1,7 @@
+LICENSE
+LICENSING.md
 config.json
+config.sh
 customize.sh
 module.prop
 post-fs-data.sh

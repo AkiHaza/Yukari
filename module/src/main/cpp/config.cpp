@@ -1,18 +1,29 @@
 #include "config.h"
 
-#include <algorithm>
+#include <array>
 #include <cerrno>
-#include <cctype>
-#include <cstdio>
 #include <fcntl.h>
-#include <memory>
+#include <sys/stat.h>
 #include <string>
 #include <string_view>
+#include <unordered_set>
+#include <utility>
 #include <unistd.h>
 
 namespace {
-struct FileCloser {
-    void operator()(FILE *file) const { std::fclose(file); }
+constexpr size_t kMaximumConfigSize = 65536;
+
+struct OwnedFileDescriptor {
+    int value;
+    explicit OwnedFileDescriptor(int fd) : value(fd) {}
+    OwnedFileDescriptor(const OwnedFileDescriptor &) = delete;
+    OwnedFileDescriptor &operator=(const OwnedFileDescriptor &) = delete;
+    int get() const { return value; }
+    ~OwnedFileDescriptor() {
+        const int saved_errno = errno;
+        if (value >= 0) close(value);
+        errno = saved_errno;
+    }
 };
 
 bool read_config(int module_dir_fd, std::string &out) {
@@ -22,143 +33,202 @@ bool read_config(int module_dir_fd, std::string &out) {
         errno = EBADF;
         return false;
     }
-    const int fd = openat(module_dir_fd, "config.json", O_RDONLY | O_CLOEXEC);
+    const int fd = openat(module_dir_fd, "config.json", O_RDONLY | O_CLOEXEC | O_NONBLOCK);
     if (fd < 0) return false;
-    FILE *raw = fdopen(fd, "rb");
-    if (!raw) {
-        const int error = errno;
-        close(fd);
-        errno = error;
+    OwnedFileDescriptor owned_fd{fd};
+
+    struct stat info{};
+    if (fstat(owned_fd.get(), &info) < 0) return false;
+    if (!S_ISREG(info.st_mode)) {
+        errno = S_ISDIR(info.st_mode) ? EISDIR : EINVAL;
         return false;
     }
-    std::unique_ptr<FILE, FileCloser> fp(raw);
-    char buffer[4096];
+    if (info.st_size > static_cast<off_t>(kMaximumConfigSize)) {
+        errno = EFBIG;
+        return false;
+    }
+    if (info.st_size > 0) out.reserve(static_cast<size_t>(info.st_size));
+
+    std::array<char, 4096> buffer{};
     while (true) {
-        const size_t n = std::fread(buffer, 1, sizeof(buffer), fp.get());
-        if (n > 0) out.append(buffer, n);
-        if (n < sizeof(buffer)) {
-            const int error = std::ferror(fp.get()) ? (errno ? errno : EIO) : 0;
-            fp.reset();
-            errno = error;
-            return error == 0;
+        const ssize_t count = read(owned_fd.get(), buffer.data(), buffer.size());
+        if (count < 0) {
+            if (errno == EINTR) continue;
+            return false;
         }
+        if (count == 0) return true;
+        if (out.size() + static_cast<size_t>(count) > kMaximumConfigSize) {
+            errno = EFBIG;
+            return false;
+        }
+        out.append(buffer.data(), static_cast<size_t>(count));
     }
 }
 
-void skip_ws(const std::string &text, size_t &pos) {
-    while (pos < text.size() && std::isspace(static_cast<unsigned char>(text[pos]))) ++pos;
-}
+class ConfigParser {
+public:
+    explicit ConfigParser(std::string_view text) : text_(text) {}
 
-bool parse_string(const std::string &text, size_t &pos, std::string &out) {
-    skip_ws(text, pos);
-    if (pos >= text.size() || text[pos] != '"') return false;
-    ++pos;
-    out.clear();
-    while (pos < text.size()) {
-        const char c = text[pos++];
-        if (c == '"') return true;
-        if (c == '\\') {
-            if (pos >= text.size()) return false;
-            const char escaped = text[pos++];
-            switch (escaped) {
-                case '"':
-                case '\\':
-                case '/':
-                    out.push_back(escaped);
-                    break;
-                case 'b':
-                    out.push_back('\b');
-                    break;
-                case 'f':
-                    out.push_back('\f');
-                    break;
-                case 'n':
-                    out.push_back('\n');
-                    break;
-                case 'r':
-                    out.push_back('\r');
-                    break;
-                case 't':
-                    out.push_back('\t');
-                    break;
-                default:
-                    return false;
+    bool parse(YukariConfig &config) {
+        skip_ws();
+        if (!consume('{')) return fail();
+        skip_ws();
+        bool has_targets = false;
+        struct Flag {
+            std::string_view key;
+            bool &value;
+            bool seen = false;
+        };
+        Flag flags[] = {{"enabled", config.enabled}, {"hide_features", config.hide_features},
+                        {"hide_resources", config.hide_resources}};
+        while (true) {
+            std::string_view key;
+            if (!parse_string(key)) return fail();
+
+            skip_ws();
+            if (!consume(':')) return fail();
+            skip_ws();
+
+            if (key == "targets") {
+                if (has_targets || !parse_targets(config.targets)) return fail();
+                has_targets = true;
+            } else {
+                Flag *matched = nullptr;
+                for (auto &flag : flags) {
+                    if (flag.key == key) matched = &flag;
+                }
+                if (!matched || matched->seen || !parse_boolean(matched->value)) return fail();
+                matched->seen = true;
             }
-        } else {
-            out.push_back(c);
+
+            skip_ws();
+            if (consume('}')) break;
+            if (!consume(',')) return fail();
+            skip_ws();
         }
-    }
-    return false;
-}
 
-bool find_value(const std::string &text, const char *key, size_t &pos) {
-    std::string quoted_key = std::string("\"") + key + "\"";
-    const auto key_pos = text.find(quoted_key);
-    if (key_pos == std::string::npos) return false;
-    pos = key_pos + quoted_key.size();
-    skip_ws(text, pos);
-    if (pos >= text.size() || text[pos] != ':') return false;
-    ++pos;
-    skip_ws(text, pos);
-    return pos < text.size();
-}
-
-bool parse_bool(const std::string &text, const char *key, bool &value) {
-    size_t pos = 0;
-    if (!find_value(text, key, pos)) return false;
-    if (text.compare(pos, 4, "true") == 0) {
-        value = true;
+        skip_ws();
+        if (!has_targets || position_ != text_.size()) return fail();
         return true;
     }
-    if (text.compare(pos, 5, "false") == 0) {
-        value = false;
+
+private:
+    void skip_ws() {
+        while (position_ < text_.size()) {
+            const char c = text_[position_];
+            if (c != ' ' && c != '\t' && c != '\n' && c != '\r') break;
+            ++position_;
+        }
+    }
+
+    bool consume(char expected) {
+        if (position_ >= text_.size() || text_[position_] != expected) return false;
+        ++position_;
         return true;
     }
-    return false;
-}
 
-std::vector<std::string> parse_targets(const std::string &text) {
-    std::vector<std::string> targets;
-    size_t pos = 0;
-    if (!find_value(text, "targets", pos)) return targets;
-    if (text[pos] != '[') return targets;
-    ++pos;
-
-    while (pos < text.size()) {
-        skip_ws(text, pos);
-        if (pos >= text.size()) break;
-        if (text[pos] == ']') break;
-
-        std::string value;
-        if (!parse_string(text, pos, value)) break;
-        if (!value.empty()) targets.push_back(value);
-
-        skip_ws(text, pos);
-        if (pos < text.size() && text[pos] == ',') {
-            ++pos;
-            continue;
-        }
-        if (pos < text.size() && text[pos] == ']') break;
-        break;
+    // Keys and target names have a restricted ASCII grammar that excludes
+    // escapes, quotes and controls. Validate the borrowed slice at the caller.
+    bool parse_string(std::string_view &out) {
+        if (!consume('"')) return false;
+        const size_t end = text_.find('"', position_);
+        if (end == std::string_view::npos) return false;
+        out = text_.substr(position_, end - position_);
+        position_ = end + 1;
+        return true;
     }
-    return targets;
-}
+
+    bool parse_boolean(bool &out) {
+        if (text_.substr(position_, 4) == "true") {
+            position_ += 4;
+            out = true;
+            return true;
+        }
+        if (text_.substr(position_, 5) == "false") {
+            position_ += 5;
+            out = false;
+            return true;
+        }
+        return false;
+    }
+
+    bool parse_targets(std::vector<std::string> &out) {
+        if (!consume('[')) return false;
+        skip_ws();
+        if (consume(']')) return true;
+
+        std::unordered_set<std::string_view> seen;
+        while (true) {
+            std::string_view target;
+            if (!parse_string(target) || !valid_target(target)) return false;
+            if (!seen.insert(target).second) return false;
+            out.emplace_back(target);
+
+            skip_ws();
+            if (consume(']')) return true;
+            if (!consume(',')) return false;
+            skip_ws();
+        }
+    }
+
+    static bool ascii_letter(char c) {
+        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+    }
+
+    static bool ascii_digit(char c) { return c >= '0' && c <= '9'; }
+
+    static bool valid_target(std::string_view target) {
+        size_t position = 0;
+        auto parse_package_segment = [&]() {
+            if (position >= target.size() || !ascii_letter(target[position])) return false;
+            ++position;
+            while (position < target.size() &&
+                   (ascii_letter(target[position]) || ascii_digit(target[position]) || target[position] == '_')) {
+                ++position;
+            }
+            return true;
+        };
+
+        if (!parse_package_segment()) return false;
+        size_t segments = 1;
+        while (position < target.size() && target[position] == '.') {
+            ++position;
+            if (!parse_package_segment()) return false;
+            ++segments;
+        }
+        if (segments < 2) return false;
+
+        if (position < target.size() && target[position] == ':') {
+            ++position;
+            const size_t process_start = position;
+            while (position < target.size() &&
+                   (ascii_letter(target[position]) || ascii_digit(target[position]) ||
+                    target[position] == '.' || target[position] == '_')) {
+                ++position;
+            }
+            if (position == process_start) return false;
+        }
+        return position == target.size();
+    }
+
+    static bool fail() {
+        errno = EINVAL;
+        return false;
+    }
+
+    std::string_view text_;
+    size_t position_ = 0;
+};
 } // namespace
 
 bool load_config(YukariConfig &out, int module_dir_fd) {
     out = {};
     std::string text;
     if (!read_config(module_dir_fd, text)) return false;
-    if (text.empty()) {
-        errno = EINVAL;
-        return false;
-    }
-
-    out.enabled = true;
-    parse_bool(text, "enabled", out.enabled);
-    parse_bool(text, "hide_features", out.hide_features);
-    parse_bool(text, "hide_resources", out.hide_resources);
-    out.targets = parse_targets(text);
+    YukariConfig parsed{true, {}, true, true};
+    ConfigParser parser(text);
+    if (!parser.parse(parsed)) return false;
+    out = std::move(parsed);
     return true;
 }
 

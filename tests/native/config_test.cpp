@@ -34,10 +34,12 @@ struct ConfigFixture {
         rmdir(path.c_str());
     }
 
-    void write(const char *text) const {
-        FILE *fp = fdopen(openat(dir_fd, "config.json", O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600), "w");
+    void write(const std::string &text) const {
+        const int fd = openat(dir_fd, "config.json", O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+        CHECK(fd >= 0);
+        FILE *fp = fdopen(fd, "wb");
         CHECK(fp);
-        CHECK(std::fputs(text, fp) >= 0);
+        CHECK(std::fwrite(text.data(), 1, text.size(), fp) == text.size());
         CHECK(std::fclose(fp) == 0);
     }
 };
@@ -49,6 +51,15 @@ size_t open_fd_count() {
     while (readdir(directory)) ++count;
     CHECK(closedir(directory) == 0);
     return count;
+}
+
+void expect_invalid(ConfigFixture &fixture, YukariConfig &config, const std::string &text) {
+    fixture.write(text);
+    config = {true, {"stale.target"}, false, false};
+    CHECK(!load_config(config, fixture.dir_fd));
+    CHECK(errno == EINVAL);
+    CHECK(!config.enabled && config.targets.empty());
+    CHECK(config.hide_features && config.hide_resources);
 }
 
 void test_config_loading() {
@@ -85,6 +96,38 @@ void test_config_loading() {
     CHECK(config.enabled && config.hide_features && config.hide_resources);
     CHECK(config.targets == std::vector<std::string>{"com.defaults.app"});
 
+    fixture.write(R"({"targets":[]})");
+    CHECK(load_config(config, fixture.dir_fd));
+    CHECK(config.enabled && config.targets.empty());
+    CHECK(config.hide_features && config.hide_resources);
+
+    fixture.write(R"({"targets":["com.example.app","com.example.app:1.worker_2"]})");
+    CHECK(load_config(config, fixture.dir_fd));
+    CHECK(config.targets.size() == 2);
+
+    expect_invalid(fixture, config, R"([])");
+    expect_invalid(fixture, config, R"({"enabled":true})");
+    expect_invalid(fixture, config, R"({"targets":[],"targets":[]})");
+    expect_invalid(fixture, config, R"({"targets":[],"enabled":true,"enabled":false})");
+    expect_invalid(fixture, config, R"({"targets":[],"unknown":false})");
+    expect_invalid(fixture, config, R"({"targets":["com.example.app","com.example.app"]})");
+    expect_invalid(fixture, config, R"({"targets":["com.example.app",]})");
+    expect_invalid(fixture, config, R"({"targets":["com.example.app"]} {})");
+    expect_invalid(fixture, config, R"({"targets":["com.example.app"]} trailing)");
+    expect_invalid(fixture, config, R"({"targets":["com.example.app"],})");
+    expect_invalid(fixture, config, R"({"targets":["com.example.app"],"enabled":truex})");
+    expect_invalid(fixture, config, R"({"targets":["com.example.app"],"enabled":1})");
+    expect_invalid(fixture, config, R"({"targets":["com.example.app"],"enabled":"true"})");
+    expect_invalid(fixture, config, R"({"targets":["com.example.app"],"en\u0061bled":true})");
+    expect_invalid(fixture, config, R"({"targets":["com.example.\u0061pp"]})");
+    expect_invalid(fixture, config, R"({"targets":["com"]})");
+    expect_invalid(fixture, config, R"({"targets":["com..example.app"]})");
+    expect_invalid(fixture, config, R"({"targets":["com.example.2app"]})");
+    expect_invalid(fixture, config, R"({"targets":["com.example.app:"]})");
+    expect_invalid(fixture, config, R"({"targets":["com.example.app:worker-name"]})");
+    expect_invalid(fixture, config, R"({"targets":["com.exämple.app"]})");
+    expect_invalid(fixture, config, R"({"targets":[""]})");
+
     fixture.write("");
     CHECK(!load_config(config, fixture.dir_fd));
     CHECK(errno == EINVAL);
@@ -100,6 +143,18 @@ void test_config_loading() {
     CHECK(!config.enabled && config.targets.empty());
     CHECK(open_fd_count() == fd_count);
     CHECK(fcntl(fixture.dir_fd, F_GETFD) >= 0);
+
+    CHECK(unlinkat(fixture.dir_fd, "config.json", AT_REMOVEDIR) == 0);
+    std::string maximum = R"({"targets":[]})";
+    maximum.append(65536 - maximum.size(), ' ');
+    fixture.write(maximum);
+    CHECK(load_config(config, fixture.dir_fd));
+    CHECK(config.enabled && config.targets.empty());
+    fixture.write(std::string(65537, ' '));
+    CHECK(!load_config(config, fixture.dir_fd));
+    CHECK(errno == EFBIG);
+    CHECK(!config.enabled && config.targets.empty());
+    CHECK(open_fd_count() == fd_count);
 }
 } // namespace
 

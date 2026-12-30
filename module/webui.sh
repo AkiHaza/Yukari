@@ -3,6 +3,7 @@
 #
 # Returns key=value metadata and newline-separated package names to the WebUI.
 
+export LC_ALL=C
 MODDIR=${0%/*}
 CONFIG="$MODDIR/config.json"
 PROP="$MODDIR/module.prop"
@@ -16,13 +17,11 @@ fail() {
     exit 1
 }
 
-bool_of() {
-    # Prints false only for an explicit `"key": false`, matching the loader.
-    if [ -f "$CONFIG" ] && grep -q "\"$1\"[[:space:]]*:[[:space:]]*false" "$CONFIG" 2>/dev/null; then
-        say false
-    else
-        say true
-    fi
+# shellcheck source=module/config.sh
+. "$MODDIR/config.sh" || fail "cannot load configuration reader"
+
+read_config() {
+    yukari_read_config "$CONFIG" "$1" || fail "cannot read or validate $CONFIG"
 }
 
 prop_of() {
@@ -30,127 +29,19 @@ prop_of() {
     sed -n "s/^$1=//p" "$PROP" | head -n 1
 }
 
-list_targets() {
-    [ -f "$CONFIG" ] && [ -r "$CONFIG" ] || fail "cannot read $CONFIG"
-    # Works for both pretty-printed and single-line configs: flatten, take the
-    # targets array, then emit one quoted entry per line.
-    tr '\n' ' ' < "$CONFIG" |
-        sed -n 's/.*"targets"[[:space:]]*:[[:space:]]*\[\([^]]*\)\].*/\1/p' |
-        tr ',' '\n' |
-        sed -n 's/^[[:space:]]*"\([^"]*\)".*/\1/p'
-}
-
-current_user() {
-    local user
+current_user() (
     user=$(am get-current-user 2>/dev/null)
     [ -n "$user" ] || user=0
     say "$user"
-}
+)
 
 valid_target() {
     printf '%s\n' "$1" | grep -Eq '^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+(:[A-Za-z0-9._]+)?$'
 }
 
-validate_save_payload() {
-    awk '
-        function skip_ws(    c) {
-            while (pos <= len) {
-                c = substr(json, pos, 1)
-                if (c != " " && c != "\t" && c != "\r" && c != "\n") break
-                pos++
-            }
-        }
-        function reject() { exit 1 }
-        function expect(ch) {
-            skip_ws()
-            if (substr(json, pos, 1) != ch) reject()
-            pos++
-        }
-        function parse_key(    start, value, c) {
-            skip_ws()
-            if (substr(json, pos, 1) != "\"") reject()
-            pos++
-            start = pos
-            while (pos <= len) {
-                c = substr(json, pos, 1)
-                if (c == "\"") {
-                    value = substr(json, start, pos - start)
-                    pos++
-                    return value
-                }
-                if (c == "\\" || c == "\r" || c == "\n") reject()
-                pos++
-            }
-            reject()
-        }
-        function parse_bool() {
-            skip_ws()
-            if (substr(json, pos, 4) == "true") { pos += 4; return }
-            if (substr(json, pos, 5) == "false") { pos += 5; return }
-            reject()
-        }
-        function parse_target(    start, value, c) {
-            skip_ws()
-            if (substr(json, pos, 1) != "\"") reject()
-            pos++
-            start = pos
-            while (pos <= len) {
-                c = substr(json, pos, 1)
-                if (c == "\"") {
-                    value = substr(json, start, pos - start)
-                    pos++
-                    if (value !~ target_re || target_seen[value]++) reject()
-                    return
-                }
-                if (c == "\\" || c == "\r" || c == "\n") reject()
-                pos++
-            }
-            reject()
-        }
-        function parse_targets() {
-            expect("[")
-            skip_ws()
-            if (substr(json, pos, 1) == "]") { pos++; return }
-            while (1) {
-                parse_target()
-                skip_ws()
-                if (substr(json, pos, 1) == "]") { pos++; return }
-                if (substr(json, pos, 1) != ",") reject()
-                pos++
-            }
-        }
-        {
-            json = json $0 "\n"
-        }
-        END {
-            len = length(json)
-            pos = 1
-            target_re = "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+(:[A-Za-z0-9._]+)?$"
-            expect("{")
-            skip_ws()
-            if (substr(json, pos, 1) == "}") reject()
-            while (1) {
-                key = parse_key()
-                if (key != "enabled" && key != "hide_features" && key != "hide_resources" && key != "targets") reject()
-                if (seen[key]++) reject()
-                expect(":")
-                if (key == "targets") parse_targets()
-                else parse_bool()
-                skip_ws()
-                if (substr(json, pos, 1) == "}") { pos++; break }
-                if (substr(json, pos, 1) != ",") reject()
-                pos++
-            }
-            if (!seen["enabled"] || !seen["hide_features"] || !seen["hide_resources"] || !seen["targets"]) reject()
-            skip_ws()
-            if (pos <= len) reject()
-        }
-    '
-}
-
 case "${1:-info}" in
     info)
-        [ -f "$CONFIG" ] && [ -r "$CONFIG" ] || fail "cannot read $CONFIG"
+        snapshot=$(read_config info) || exit 1
         say "config=ready"
         if [ -f "$MODDIR/disable" ]; then
             say 'module=disabled'
@@ -159,10 +50,12 @@ case "${1:-info}" in
         else
             say 'module=installed'
         fi
-        say "enabled=$(bool_of enabled)"
-        say "hide_features=$(bool_of hide_features)"
-        say "hide_resources=$(bool_of hide_resources)"
-        say "targets=$(list_targets | grep -c .)"
+        say "$snapshot"
+        backup=false
+        for file in "$MODDIR/config.json.invalid" "$MODDIR"/config.json.invalid.[0-9]*; do
+            if [ -f "$file" ]; then backup=true; break; fi
+        done
+        say "backup=$backup"
         say "user=$(current_user)"
         say "version=$(prop_of version)"
         say "code=$(prop_of versionCode)"
@@ -170,10 +63,65 @@ case "${1:-info}" in
         say "path=$CONFIG"
         ;;
     targets)
-        list_targets
+        read_config targets
+        ;;
+    status)
+        # Only the newest setup report in the current main buffer. The WebUI
+        # validates the entire line. A logcat failure differs from no record.
+        # shellcheck disable=SC3040  # Android mksh and BusyBox ash support pipefail.
+        set -o pipefail
+        logcat -d -b main -v time -s 'Yukari:I' '*:S' |
+            awk '/: active process=/ { last = $0 } END { if (last != "") print last }' ||
+            fail "cannot read Yukari status"
+        ;;
+    diagnostics)
+        # Explicitly requested from the log dialog. Return only selected process
+        # names, timestamps and counts. Never return exception messages or stacks.
+        selected=$(read_config targets) || exit 1
+        say "Yukari $(prop_of version)"
+        say "api=$(getprop ro.build.version.sdk) abi=$(getprop ro.product.cpu.abi)"
+        [ -n "$selected" ] || { say 'targets=0'; exit 0; }
+        # shellcheck disable=SC3040  # Android mksh and BusyBox ash support pipefail.
+        set -o pipefail
+        user=$(am get-current-user 2>/dev/null) || user=unknown
+        case "$user" in ''|*[!0-9]*) user=unknown ;; esac
+        # Android's One True Awk rejects literal newlines in -v assignments.
+        logcat -d -b main -b events -v time -s 'Yukari:I' 'am_crash:I' '*:S' |
+            YUKARI_TARGETS="$selected" awk -v user="$user" '
+                BEGIN {
+                    n = split(ENVIRON["YUKARI_TARGETS"], list, "\n")
+                    for (i = 1; i <= n; i++) selected[list[i]] = 1
+                }
+                function wanted(name,    pkg) {
+                    if (name !~ /^[A-Za-z0-9_.]+(:[A-Za-z0-9_.]+)?$/) return 0
+                    pkg = name
+                    sub(/:.*/, "", pkg)
+                    return (name in selected || pkg in selected)
+                }
+                { time = $1 " " $2 }
+                /^[0-9][0-9]-[0-9][0-9] [0-9:.]+ I\/Yukari *\( *[0-9]+\): active process=/ {
+                    sub(/^.*: active process=/, "", $0)
+                    if (wanted($1) && $0 ~ / services=ready cache=ready feature_query=(off|ready) feature_enum=(off|ready) resources=(off|ready)$/)
+                        ready = time " " $1
+                }
+                /^[0-9][0-9]-[0-9][0-9] [0-9:.]+ I\/am_crash *\( *[0-9]+\): \[/ {
+                    sub(/^[^)]*\): \[/, "", $0)
+                    split($0, fields, ",")
+                    if (user != "unknown" && fields[1] == user && fields[2] ~ /^[0-9]+$/ && wanted(fields[3])) {
+                        crashes[fields[3]]++
+                        recent = time " " fields[3]
+                    }
+                }
+                END {
+                    print "last_ready_setup=" (ready != "" ? ready : "unknown")
+                    print "last_crash_event=" (recent != "" ? recent : "unknown")
+                    for (name in crashes) print "am_crash[" name "]=" crashes[name]
+                }
+            ' || fail "cannot read diagnostic events"
         ;;
     logs)
         # Android mksh: surface logcat failures instead of reporting an empty log.
+        # shellcheck disable=SC3040  # Android mksh and BusyBox ash support pipefail.
         set -o pipefail
         logcat -d -v time -s 'Yukari:I' '*:S' | sed '/^---------/d' | tail -n 150 || fail "cannot read Yukari logs"
         ;;
@@ -186,15 +134,9 @@ case "${1:-info}" in
         ;;
     save)
         payload=${2:-}
-        case "$payload" in
-            \{*) ;;
-            *) fail "payload must be a JSON object" ;;
-        esac
-        case "$payload" in
-            *"'"*) fail "payload must not contain single quotes" ;;
-        esac
-        printf '%s' "$payload" | grep -q '"targets"' || fail "payload requires a targets array"
-        printf '%s' "$payload" | validate_save_payload || fail "payload does not match the config schema"
+        # The saved representation includes a final newline.
+        [ "${#payload}" -lt 65536 ] || fail "config exceeds 64 KiB"
+        printf '%s' "$payload" | yukari_parse_config save || fail "payload does not match the config schema"
         tmp="$MODDIR/.config.json.$$"
         rm -f "$tmp"
         printf '%s\n' "$payload" > "$tmp" || { rm -f "$tmp"; fail "cannot write temporary config"; }
@@ -213,7 +155,7 @@ case "${1:-info}" in
             [ "${1:-}" = -- ] && shift
             targets="$*"
         else
-            targets=$(list_targets)
+            targets=$(read_config targets) || exit 1
         fi
         for target in $targets; do
             valid_target "$target" || fail "invalid force-stop target"

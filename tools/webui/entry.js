@@ -145,15 +145,23 @@ function previewPayload() {
 async function load() {
   if (PREVIEW) return previewPayload();
   const dir = await resolveModuleDir();
-  const [infoText, targetsText, appsText, seed] = await Promise.all([
+  const [infoText, appsText, seed] = await Promise.all([
     run(`sh ${dir}/webui.sh info`, "Read Yukari info"),
-    run(`sh ${dir}/webui.sh targets`, "Read Yukari targets"),
     run(`sh ${dir}/webui.sh apps`, "Read installed apps"),
     readAndroidSeed(),
   ]);
   const info = parseInfo(infoText);
   if (info.config !== "ready") throw new Error("Yukari configuration is unavailable");
-  const targets = parseLines(targetsText);
+  // New backends return the flags and targets from the same validated read.
+  // Older backends can still be active until the first reboot after an update.
+  const targets = typeof info.target_list === "string"
+    ? (info.target_list === "" ? [] : info.target_list.split(","))
+    : parseLines(await run(`sh ${dir}/webui.sh targets`, "Read Yukari targets"));
+  if (typeof info.target_list === "string" &&
+      (String(targets.length) !== info.targets || new Set(targets).size !== targets.length ||
+       [info.enabled, info.hide_features, info.hide_resources].some(flag => flag !== "true" && flag !== "false"))) {
+    throw new Error("Yukari configuration is incomplete");
+  }
   const apps = parseLines(appsText);
   if (targets.some((target) => !TARGET_RE.test(target)) || apps.some((pkg) => !TARGET_RE.test(pkg))) throw new Error("Yukari backend returned an invalid package name");
   const packages = [...new Set([...apps, ...targets.map(packageNameOf)])];
@@ -172,6 +180,8 @@ async function save(config) {
   }
   const dir = await resolveModuleDir();
   const payload = JSON.stringify(clean);
+  // All schema values are ASCII. Leave space for the newline written by the backend.
+  if (payload.length >= 65536) throw new Error("Yukari config exceeds 64 KiB");
   if (payload.includes("'")) throw new TypeError("config must not contain single quotes");
   let output;
   try {
@@ -186,6 +196,31 @@ async function logs() {
   if (PREVIEW) return ["12-24 20:41:07.118 I/Yukari: config loaded, 4 targets", "12-24 20:41:09.442 I/Yukari: com.android.chrome matched package rule", "12-24 20:41:09.447 I/Yukari: filtered ROM feature declarations", "12-24 20:43:31.902 I/Yukari: com.spotify.music matched package rule"].join("\n");
   const dir = await resolveModuleDir();
   return (await run(`sh ${dir}/webui.sh logs`, "Read Yukari logs")).trim();
+}
+
+async function diagnostics() {
+  if (PREVIEW) return "Yukari (preview)\nlast_ready_setup=unknown\nlast_crash_event=unknown";
+  const dir = await resolveModuleDir();
+  return (await run(`sh ${dir}/webui.sh diagnostics`, "Read Yukari diagnostics")).trim();
+}
+
+async function status() {
+  if (PREVIEW) return { state: "empty" };
+  try {
+    const dir = await resolveModuleDir();
+    const line = (await run(`sh ${dir}/webui.sh status`, "Read Yukari loading status")).trim();
+    if (!line) return { state: "empty" };
+    // Only accept the exact one-line record emitted by postAppSpecialize.
+    const match = /^(\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3})\s+I\/Yukari\s*\(\s*\d+\): active process=(\S+) services=(\w+) cache=(\w+) feature_query=(\w+) feature_enum=(\w+) resources=(\w+)$/.exec(line);
+    if (!match) return { state: "unavailable" };
+    const [, time, process, services, cache, feature_query, feature_enum, resources] = match;
+    const states = ["off", "ready", "unavailable"];
+    if (!TARGET_RE.test(process) || ![services, cache, feature_query, feature_enum].every(x => states.includes(x)) ||
+        !(states.includes(resources) || resources === "partial")) return { state: "unavailable" };
+    return { state: "record", time, process, services, cache, feature_query, feature_enum, resources };
+  } catch {
+    return { state: "unavailable" };
+  }
 }
 
 async function forceStop() {
@@ -217,6 +252,8 @@ export function createYukariRuntime(overrides = {}) {
     load,
     save,
     logs,
+    diagnostics,
+    status,
     forceStop,
     applyTheme,
     ...overrides,

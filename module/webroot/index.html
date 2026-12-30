@@ -29,6 +29,10 @@
       <section id="load-error" class="error-state" role="alert" hidden>
         <mdui-icon-info--rounded aria-hidden="true"></mdui-icon-info--rounded><span id="error-message"></span><mdui-button id="retry" variant="text" data-i18n="retry">Retry</mdui-button>
       </section>
+      <section id="backup-notice" class="backup-notice" role="status" hidden>
+        <mdui-icon-info--rounded aria-hidden="true"></mdui-icon-info--rounded>
+        <span data-i18n="backupNotice">An invalid configuration backup from an upgrade was retained (config.json.invalid or a numbered copy).</span>
+      </section>
 
       <section class="page-view is-active" id="view-module" data-page-view="module" aria-labelledby="module-title">
         <div class="view-heading">
@@ -51,6 +55,31 @@
             <span data-i18n="selectedTargets">Selected targets</span><span id="hero-targets" slot="description">—</span>
           </mdui-list-item>
         </mdui-list>
+        <section class="runtime-section" aria-labelledby="runtime-title">
+          <div class="runtime-heading">
+            <h2 class="section-label" id="runtime-title" data-i18n="runtimeTitle">Runtime status</h2>
+            <span id="runtime-status-state" class="runtime-state" role="status" aria-live="polite"></span>
+          </div>
+          <div class="runtime-surface">
+            <p class="runtime-history" data-i18n="runtimeHistory">Historical record from this boot. It does not confirm live state or successful behavior.</p>
+            <dl id="runtime-meta" class="runtime-meta" hidden>
+              <div id="runtime-time-row" hidden><dt data-i18n="runtimeTime">Record time</dt><dd id="runtime-time"></dd></div>
+              <div id="runtime-process-row" hidden><dt data-i18n="runtimeProcess">Process</dt><dd id="runtime-process"></dd></div>
+            </dl>
+            <div id="runtime-actions" class="runtime-actions" hidden>
+              <mdui-button id="disable-features" variant="text" data-i18n="disableFeatures" hidden>Disable feature filtering</mdui-button>
+              <mdui-button id="disable-resources" variant="text" data-i18n="disableResources" hidden>Disable resource filtering</mdui-button>
+              <mdui-button id="restore-filters" variant="tonal" data-i18n="restoreFilters" hidden>Restore filter choices</mdui-button>
+            </div>
+            <div id="runtime-channels" class="runtime-channels" role="group" data-aria-label="runtimeChannels" aria-label="Runtime channels" hidden>
+              <div class="runtime-channel"><span data-i18n="runtimeServices">Services</span><span id="runtime-services" class="runtime-channel-state"></span></div>
+              <div class="runtime-channel"><span data-i18n="runtimeCache">Cache</span><span id="runtime-cache" class="runtime-channel-state"></span></div>
+              <div class="runtime-channel"><span data-i18n="runtimeFeatureQuery">Feature query</span><span id="runtime-feature-query" class="runtime-channel-state"></span></div>
+              <div class="runtime-channel"><span data-i18n="runtimeFeatureEnum">Feature enumeration</span><span id="runtime-feature-enum" class="runtime-channel-state"></span></div>
+              <div class="runtime-channel"><span data-i18n="runtimeResources">Resources</span><span id="runtime-resources" class="runtime-channel-state"></span></div>
+            </div>
+          </div>
+        </section>
       </section>
 
       <section class="page-view" id="view-apps" data-page-view="apps" aria-labelledby="apps-title" hidden>
@@ -146,7 +175,9 @@
         </div>
       </div>
       <pre id="logs" tabindex="0"></pre>
+      <span id="diagnostic-note" data-i18n="diagnosticNote" hidden></span>
     </div>
+    <mdui-button slot="action" id="diagnostic-toggle" variant="text" data-i18n="showDiagnostics">Diagnostics</mdui-button>
     <mdui-button slot="action" variant="text" data-close data-i18n="close">Close</mdui-button>
   </mdui-dialog>
 
@@ -162,6 +193,7 @@
         <div class="about-author" id="about-author"></div>
       </div>
       <p class="dialog-copy" data-i18n="intro">A focused configuration interface for the Yukari module.</p>
+      <p class="dialog-copy" data-i18n="license">GPL-2.0-only. See LICENSE and LICENSING.md in the module ZIP.</p>
 
       <div class="about-field">
         <span class="about-field-label" data-i18n="config">Config</span>
