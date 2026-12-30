@@ -5,6 +5,7 @@ for script in "$root"/module/*.sh "$root"/scripts/*.sh "$root"/tests/build/*.sh 
     "$root"/tests/device/*.sh "$root/gradlew"; do
     bash -n "$script"
 done
+bash "$root/tests/kernel/run.sh"
 bash "$root/tests/build/android_sdk_test.sh"
 bash "$root/tests/build/package_test.sh"
 bash "$root/tests/build/coordinator_test.sh"

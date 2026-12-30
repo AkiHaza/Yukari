@@ -1,0 +1,58 @@
+name: Check SELinux patches
+
+on:
+  push:
+    paths:
+      - 'patches/selinux/**'
+      - 'tests/kernel/**'
+      - '.github/workflows/kernel.yml'
+  pull_request:
+    paths:
+      - 'patches/selinux/**'
+      - 'tests/kernel/**'
+      - '.github/workflows/kernel.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  patch:
+    name: ${{ matrix.repo }} @ ${{ matrix.version }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: tiann/KernelSU
+            version: v3.3.2
+            commit: fdd2012b811825045f757d6dc502707558f140f7
+          - repo: Baka-SU/BakaSU
+            version: v1.0.0
+            commit: 5a0e8dd6cbfe62690d8060a3c3e98d35fe686eac
+          - repo: KernelSU-Next/KernelSU-Next
+            version: v3.4.2
+            commit: 4c706b5938665866ebe16944a481a7b91e3396af
+          - repo: KernelSU-Next/KernelSU-Next
+            version: dev-c62f8b0
+            commit: c62f8b0abdf1de3e30525b28bcf4be4165f1e81a
+          - repo: LyraVoid/FinaSU
+            version: v2.2.3
+            commit: b044a4626e2877296747018138ed328c0006a7fa
+    steps:
+      - name: Check out Yukari
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Check out pinned driver sources
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: ${{ matrix.repo }}
+          ref: ${{ matrix.commit }}
+          path: upstream
+          sparse-checkout: |
+            kernel/feature
+            kernel/tools
+          persist-credentials: false
+      - name: Apply, exercise the matcher and revert
+        run: bash tests/kernel/run.sh upstream
