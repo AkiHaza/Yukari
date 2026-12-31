@@ -17,6 +17,17 @@ permissions:
   contents: read
 
 jobs:
+  fixtures:
+    name: Offline kernel fixtures
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out Yukari
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Run host tests without upstream sources
+        run: bash tests/kernel/run.sh
+
   patch:
     name: ${{ matrix.repo }} @ ${{ matrix.version }}
     runs-on: ubuntu-latest
@@ -50,9 +61,21 @@ jobs:
           repository: ${{ matrix.repo }}
           ref: ${{ matrix.commit }}
           path: upstream
+          sparse-checkout-cone-mode: false
           sparse-checkout: |
-            kernel/feature
-            kernel/tools
+            /kernel/Kconfig
+            /kernel/Kbuild
+            /kernel/feature/
+            /kernel/tools/susfs_compat.mk
           persist-credentials: false
-      - name: Apply, exercise the matcher and revert
-        run: bash tests/kernel/run.sh upstream
+      - name: Fetch the pinned SUSFS source file
+        env:
+          KERNEL_REV: 45efa35eead73a2d8331cd8efa422174a4da4563
+          SOURCE_SHA256: 75fc7ddd01f99e868f3b4f1b85c6f15861db6aeab06d8adca4d7d4360f4acadf
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --fail --silent --show-error --retry 3 -o selinuxfs.c \
+            "https://raw.githubusercontent.com/FlopKernel-Series/flop_s5e8825_kernel/$KERNEL_REV/security/selinux/selinuxfs.c"
+          echo "$SOURCE_SHA256  selinuxfs.c" | sha256sum --check
+      - name: Check KSU and SUSFS patch round trips and host matchers
+        run: bash tests/kernel/run.sh upstream "$RUNNER_TEMP/selinuxfs.c"
