@@ -2,6 +2,11 @@
 # SPDX-License-Identifier: GPL-2.0-only
 set -euo pipefail
 
+if (( $# > 2 )); then
+    echo 'Usage: bash tests/kernel/run.sh [KSU-repository [selinuxfs.c]]' >&2
+    exit 2
+fi
+
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 apply=$root/patches/selinux/apply.sh
 tmp=$(mktemp -d)
@@ -85,10 +90,14 @@ diff -ru "$tmp/patched" "$src"
 for enabled in n y; do
     flags=()
     if [[ $enabled == y ]]; then flags+=(-DCONFIG_KSU_YUKARI_LINEAGE=1); fi
-    "${CC:-cc}" -std=c11 -O2 -Wall -Wextra -Werror "${flags[@]}" -I"$src/feature" \
+    "${CC:-cc}" -std=c11 -O2 -Wall -Wextra -Werror "${flags[@]}" \
+        -I"$root/tests/kernel/stubs" -I"$src/feature" \
         "$root/tests/kernel/lineage_types_test.c" -o "$tmp/types"
     "$tmp/types"
 done
+
+# Exercise the adapter against the patched Kconfig, without modifying upstream.
+bash "$root/tests/kernel/susfs.sh" "${2:-}" "$src"
 
 # Refuse to delete a locally edited header during reversal.
 printf '\n/* local edit */\n' >> "$src/feature/yukari_lineage.h"

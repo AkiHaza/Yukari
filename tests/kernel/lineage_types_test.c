@@ -4,7 +4,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef TEST_SUSFS
+#include "yukari_susfs_lineage.h"
+#else
 #include "yukari_lineage.h"
+#endif
 
 static void check(unsigned int uid, const char *type, bool match)
 {
@@ -14,7 +18,16 @@ static void check(unsigned int uid, const char *type, bool match)
     bool expected = false;
     (void)match;
 #endif
-    if (yukari_lineage_type(uid, type) != expected) {
+#ifdef TEST_SUSFS
+    char context[128];
+    int len = snprintf(context, sizeof(context), "u:object_r:%s:s0", type);
+    if (len < 0 || (size_t)len >= sizeof(context))
+        abort();
+    bool actual = yukari_susfs_lineage_context_hidden(uid, context, (size_t)len);
+#else
+    bool actual = yukari_lineage_type(uid, type);
+#endif
+    if (actual != expected) {
         fprintf(stderr, "uid=%u type=%s expected match=%d\n", uid, type, expected);
         exit(EXIT_FAILURE);
     }
