@@ -1,0 +1,109 @@
+Subject: [PATCH] selinux: filter Yukari types in SUSFS SELinux Hide
+SPDX-License-Identifier: GPL-2.0-only
+
+diff --git a/security/selinux/selinuxfs.c b/security/selinux/selinuxfs.c
+--- a/security/selinux/selinuxfs.c
++++ b/security/selinux/selinuxfs.c
+@@ -754,6 +754,7 @@
+ }
+ 
+ #ifdef CONFIG_KSU_SUSFS
++#include "yukari_susfs_lineage.h"
+ extern int susfs_security_context_to_sid(struct selinux_state *state,
+ 			    const char *scontext, u32 scontext_len, u32 *sid,
+ 			    gfp_t gfp);
+@@ -770,6 +771,11 @@
+ 			      SECCLASS_SECURITY, SECURITY__CHECK_CONTEXT, NULL);
+ 	if (length)
+ 		goto out;
++
++	if (yukari_susfs_lineage_context_hidden(current_uid().val, buf, size)) {
++		length = -EINVAL;
++		goto out;
++	}
+ 
+ 	length = susfs_security_context_to_sid(state, buf, size, &sid, GFP_KERNEL);
+ 	if (length)
+diff --git a/security/selinux/yukari_susfs_lineage.h b/security/selinux/yukari_susfs_lineage.h
+new file mode 100644
+--- /dev/null
++++ b/security/selinux/yukari_susfs_lineage.h
+@@ -0,0 +1,78 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef YUKARI_SUSFS_LINEAGE_H
++#define YUKARI_SUSFS_LINEAGE_H
++
++#include <linux/string.h>
++#include <linux/types.h>
++
++#ifdef CONFIG_KSU_YUKARI_LINEAGE
++static inline bool yukari_susfs_name_is(const char *name, size_t len, const char *expected)
++{
++	return len == strlen(expected) && !memcmp(name, expected, len);
++}
++
++static inline bool yukari_susfs_type_is_hidden(const char *type, size_t length)
++{
++	const char *limit = type + length;
++
++	if (yukari_susfs_name_is(type, length, "custom_version_prop") ||
++	    yukari_susfs_name_is(type, length, "legal_url_prop"))
++		return true;
++
++	while (type < limit) {
++		const char *end = memchr(type, '_', limit - type);
++		size_t len = (end ? end : limit) - type;
++
++		if (yukari_susfs_name_is(type, len, "lineage") ||
++		    yukari_susfs_name_is(type, len, "lineageos") ||
++		    yukari_susfs_name_is(type, len, "adbroot") ||
++		    yukari_susfs_name_is(type, len, "livedisplay"))
++			return true;
++		if (!end)
++			break;
++		type = end + 1;
++	}
++	return false;
++}
++#endif
++
++/* Inspect only the type field of one bounded SELinux context string. */
++static inline bool yukari_susfs_lineage_context_hidden(unsigned int uid,
++						       const char *context,
++						       size_t context_length)
++{
++#ifdef CONFIG_KSU_YUKARI_LINEAGE
++	const char *limit;
++	const char *user_end, *role_end, *type_end;
++	const char *type;
++
++	/* Keep system identities visible on secondary Android users. */
++	if (uid % 100000U < 10000U)
++		return false;
++
++	if (!context || !context_length)
++		return false;
++	limit = memchr(context, '\0', context_length);
++	if (!limit)
++		limit = context + context_length;
++	user_end = memchr(context, ':', limit - context);
++	if (!user_end || user_end == context)
++		return false;
++	role_end = memchr(user_end + 1, ':', limit - (user_end + 1));
++	if (!role_end || role_end == user_end + 1)
++		return false;
++	type = role_end + 1;
++	type_end = memchr(type, ':', limit - type);
++	if (!type_end || type_end + 1 == limit)
++		return false;
++
++	return yukari_susfs_type_is_hidden(type, type_end - type);
++#else
++	(void)uid;
++	(void)context;
++	(void)context_length;
++	return false;
++#endif
++}
++
++#endif /* YUKARI_SUSFS_LINEAGE_H */

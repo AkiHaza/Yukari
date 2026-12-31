@@ -28,14 +28,18 @@ index 5ee0c69..97c8ffc 100644
          goto out;
  
 diff --git a/kernel/tools/susfs_compat.mk b/kernel/tools/susfs_compat.mk
-index 9709a8a..a66659c 100644
 --- a/kernel/tools/susfs_compat.mk
 +++ b/kernel/tools/susfs_compat.mk
-@@ -6,4 +6,7 @@ ifeq ($(shell grep -q "ksu_selinux_hide_running" $(srctree)/security/selinux/hoo
+@@ -5,6 +5,12 @@
+ ifeq ($(shell grep -q "ksu_selinux_hide_running" $(srctree)/security/selinux/hooks.c; echo $$?),0)
    $(info -- $(REPO_NAME)/susfs_feature_check: selinux_hide manual hook found)
    ccflags-y += -DKSU_COMPAT_HAS_SUSFS_FEATURE_SELINUX_HIDE
 +  ifeq ($(CONFIG_KSU_YUKARI_LINEAGE),y)
-+    $(warning Yukari: external SUSFS SELinux parser bypasses BakaSU's LineageOS filter)
++    ifneq ($(shell test -s "$(srctree)/security/selinux/yukari_susfs_lineage.h" && \
++            grep -q 'yukari_susfs_lineage_context_hidden' "$(srctree)/security/selinux/selinuxfs.c" && echo y),y)
++      $(warning Yukari: SUSFS manual hook detected without the optional context adapter)
++    endif
 +  endif
  endif
  
+ # susfs's dev branch currently using post_execve_hook
