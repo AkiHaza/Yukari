@@ -109,6 +109,13 @@ local storage is available.
 
 See the [WebUI guide](docs/webui.md) for manager integration, saving and local preview.
 
+### Optional kernel patches
+
+Kernel builders can use the [SELinux patch guide](patches/selinux/README.md)
+for KernelSU, BakaSU, KernelSU Next and FinaSU. It covers the separate SUSFS
+adapter, tested source revisions and rollback. These patches are not included
+in `Yukari.zip` and do not use the WebUI target list.
+
 ### Build
 
 ```bash

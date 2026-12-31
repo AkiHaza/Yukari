@@ -91,6 +91,12 @@ Yukari 自带离线 WebUI。在 **KernelSU / APatch** 中从模块卡片打开�
 
 管理器集成、保存流程和本地预览见 [WebUI 指南](docs/webui.md)。
 
+### 可选内核补丁
+
+构建 KernelSU、BakaSU、KernelSU Next 或 FinaSU 内核时，请参阅
+[SELinux 补丁指南](patches/selinux/README.zh-CN.md)，了解可选的 SUSFS 适配器、
+已测试的源码版本和回退方法。内核补丁不包含在 `Yukari.zip` 中，也不读取 WebUI 目标列表。
+
 ### 构建
 
 ```bash

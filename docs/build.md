@@ -1,5 +1,9 @@
 # 构建流程
 
+本文介绍 Zygisk 模块的构建与打包。内核构建请另见
+[SELinux 补丁与 SUSFS 适配指南](../patches/selinux/README.zh-CN.md)，
+其宿主测试入口为 `bash tests/kernel/run.sh`，不包含在 `scripts/build.sh test` 中。
+
 ## 环境与版本
 
 构建脚本支持 Linux/WSL。宿主验证需要 Git、Bash、C++20 编译器、Python 3.9+、
